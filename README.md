@@ -52,19 +52,19 @@ One run folder a seed. Everything after `--` goes to `cf-af3`.
 ```bash
 for s in 50 51 52 53 54 55; do
   python3 run.py --data=data --subset=subset.txt --model=openbind0 --seeds=$s \
-      --binary=/path/to/colabfold-cuda/cf-af3 --run=runs/mine-s$s -- --fp8 --approx
+      --binary=/path/to/colabfold-cuda/cf-af3 --run=runs/mine-s$s -- --fp8 --approx=2
 done
 ```
 
-**The flags differ between branches**, so copy the line for yours:
+**Name the mode in every run**, 16-bit with `--no-fp8`:
 
 | branch | card | 16-bit | 8-bit |
 |---|---|---|---|
-| [`faster`](https://github.com/sokrypton/colabfold-cuda/tree/faster) | H100, H200 | `-- --approx` | `-- --fp8 --approx` |
-| [`faster`](https://github.com/sokrypton/colabfold-cuda/tree/faster) | any other | `-- --no-fp8 --approx` | `-- --fp8 --approx` |
+| [`faster`](https://github.com/sokrypton/colabfold-cuda/tree/faster) | any | `-- --no-fp8 --approx=2` | `-- --fp8 --approx=2` |
 | [WARP, `opus-55-opt-h100`](https://github.com/sokrypton/colabfold-cuda/tree/opus-55-opt-h100) | H100 | `-- --no-fp8 --approx=2` | `-- --approx=2` |
 
-The same flag can mean different things. Without `--fp8` or `--no-fp8`, `faster` runs in 16-bit on an H100, and WARP's branch in 8-bit.
+Do not rely on the default. `faster` is moving to WARP's flags, where an H100 folds in 8-bit unless `--no-fp8`. Until that lands, an
+H100 run on `faster` with neither `--fp8` nor `--no-fp8` is 16-bit. The commands above mean the same before and after.
 Token merging (`--toma`, on WARP's branch only) stays off unless it is what you are testing. Flags change, so check your branch's own
 notes, and always report the full command.
 
