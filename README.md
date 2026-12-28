@@ -146,11 +146,14 @@ copies are not penalised. A valid interface that the experiment does not show st
 python3 distogram.py --data=data --ref="/path/cf-af3 --no-fp8" --arm="/path/cf-af3 --fp8" --arm="/path/cf-af3 --fp8 --approx"
 ```
 
-The distogram is read off the trunk before diffusion starts, so it shows the trunk's error alone. If an arm sits well above a mode that
-passed, look in the trunk first. If it sits close to one, look after the trunk: diffusion, then confidence and ranking. The table also
-gives the distance between two seeds of the reference, as a scale. 19 targets, one sample, two diffusion steps; needs NumPy only.
+The distogram is read off the trunk before diffusion starts, so a mode whose distograms are the same as the reference's lost its accuracy
+after the trunk: in diffusion, or in confidence and ranking. If they are much further off than those of a mode that passed (same model, same
+card), look in the trunk first, and undo its parts one at a time. The table also gives the distance between two seeds of the reference, as
+a scale. 19 targets, one sample, two diffusion steps; needs NumPy and about 12 GB of temporary space.
 
-It says where to look. Whether a change is acceptable is decided by DockQ alone (steps 4 and 5).
+It measures how much the trunk changed, not how much worse it became. OpenBind-0 on an A100 with `--no-fp8 --approx` sits further from its
+reference (0.037) than another seed does (0.024), and that mode's attention passed FoldBench. Whether a change is acceptable is decided by
+DockQ alone (steps 4 and 5).
 
 ## Rules for a result others can trust
 

@@ -18,7 +18,11 @@ for i, line in enumerate(open(a["batch"])):
     p = np.full((4, 4, 2), 0.5); d = (0.1 if "--fp8" in sys.argv else 0.0) + 0.01 * (int(a["seed"]) - 1)
     d = 0.0 if i == 0 and a["seed"] == "1" else d            # (the first target does not change)
     p[..., 0] += d; p[..., 1] -= d
+    if "--partial" in sys.argv and not i:
+        continue
     np.save(line.split()[0].replace(".cif", "_distogram.npy"), p)
+if "--failed" in sys.argv:
+    sys.exit(1)
 '''
 
 
@@ -46,6 +50,22 @@ class DistogramTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("mean 0.06667, median 0.10000 over 3 targets (1 identical)", r.stdout)
             self.assertIn("(3 identical)", r.stdout)
+
+    def test_incomplete_batch(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "cf-af3")
+            with open(exe, "w") as f:
+                f.write(FAKE)
+            os.chmod(exe, os.stat(exe).st_mode | stat.S_IXUSR)
+            for flag, message in [("--partial", "Missing distograms for aaaa"),
+                                  ("--failed", "exit 1, 2 of 2 distograms"),
+                                  ("--seeds=3,4", "set --seed on distogram.py")]:
+                with self.subTest(flag=flag):
+                    r = subprocess.run([sys.executable, dg.__file__, f"--data={d}", f"--ref={exe}",
+                                        f"--arm={exe} {flag}", "--targets=aaaa,bbbb"], capture_output=True, text=True)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(message, r.stderr)
+                    self.assertNotIn("distance to the reference", r.stdout)
 
 
 if __name__ == "__main__":

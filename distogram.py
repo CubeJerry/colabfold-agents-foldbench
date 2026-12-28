@@ -13,10 +13,12 @@ averaged over all token pairs: 0 = the same, 1 = nothing in common. The referenc
 is the model's own spread, the scale to read the arms against.
 
 Reading it, for a mode whose FoldBench score fell:
-  the arm's distance is well above an accepted mode's      look in the trunk first
-  it is close to an accepted mode's, or to zero            look after the trunk: diffusion, then confidence and ranking
-It says WHERE to look, never whether a change is acceptable: that is DockQ against experiment (score.py, compare.py). A trunk
-that moves little can still lose interfaces, and one that moves more need not.
+  "same", or next to nothing       the trunk is cleared: look after it, at diffusion, then at confidence and ranking
+  about as far as a mode of the same model on the same card that passed      the trunk is an unlikely cause
+  much further than that           look in the trunk first; undo its parts one at a time and watch the distance
+It measures how much the trunk CHANGED, not how much worse it became. Modes that pass FoldBench can sit as far from the reference as
+another seed does, or further. So it says WHERE to look, never whether a change is acceptable: that is DockQ against experiment
+(score.py, compare.py).
 
 Every arm is compared with the reference only: two arms at the same distance from it can still differ from each other. To compare two
 builds directly, make one of them the reference. A change after the trunk alone must then read "same" for every target.
@@ -81,8 +83,10 @@ def fold(command, args, seed, folder):
         if os.path.isfile(p):
             out[t] = np.load(p, mmap_mode="r")
     if r.returncode or len(out) < len(args.targets):
+        missing = [t for t in args.targets if t not in out]
         print(f"exit {r.returncode}, {len(out)} of {len(args.targets)} distograms: {shlex.join(cmd)}\n" + r.stdout[-1500:], file=sys.stderr)
-    if not out:
+        if missing:
+            print("Missing distograms for " + ", ".join(missing), file=sys.stderr)
         sys.exit(1)
     return out
 
@@ -98,6 +102,11 @@ def main(argv=None):
     ap.add_argument("--targets", default=",".join(TARGETS), type=lambda s: [t for t in s.split(",") if t])
     ap.add_argument("--csv", help="write the distances here")
     args = ap.parse_args(argv)
+    if not args.targets or len(set(args.targets)) != len(args.targets):
+        ap.error("--targets needs at least one target and no duplicates")
+    for option in (args.settings, args.ref, *args.arm):
+        if any(flag.split("=", 1)[0] in ("--seed", "--seeds") for flag in shlex.split(option)):
+            ap.error("set --seed on distogram.py so each comparison uses the requested seed")
     args.data = os.path.abspath(args.data)
     names, rows = [], []
     with tempfile.TemporaryDirectory(prefix="distogram-") as tmp:
