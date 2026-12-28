@@ -1,8 +1,8 @@
 pdb_id,interface_chain_id_1,interface_chain_id_2,seed,sample,dockq_score
 7yf2-assembly1,A,C,46,1,0.351
 8jgg-assembly1,B,F,46,4,0.194
-8bvf-assembly1,A,D,46,4,0.6
-8bvf-assembly1,A,D,46,2,0.283
+8bvf-assembly1,A,D,46,4,0.679
+8bvf-assembly1,A,D,46,2,0.682
 8i89-assembly1,B,C,46,1,0.369
 8bvf-assembly1,A,D,46,0,0.745
 8sao-assembly1,A,C,46,1,0.039
@@ -16,7 +16,7 @@ pdb_id,interface_chain_id_1,interface_chain_id_2,seed,sample,dockq_score
 8fsq-assembly1,A,B,46,3,0.827
 8hdj-assembly1,A,B,46,0,0.84
 8ad9-assembly1,A,D,46,2,0.537
-8bvf-assembly1,A,D,46,3,0.591
+8bvf-assembly1,A,D,46,3,0.794
 7yf2-assembly1,A,C,46,0,0.488
 8qlm-assembly1,A,C,46,0,0.596
 8fg6-assembly1,A,B,46,1,0.769
@@ -47,7 +47,7 @@ pdb_id,interface_chain_id_1,interface_chain_id_2,seed,sample,dockq_score
 7yf2-assembly1,A,C,46,4,0.465
 8sao-assembly1,A,C,46,4,0.273
 8i89-assembly1,B,C,46,3,0.379
-7yf2-assembly1,A,C,46,2,0.234
+7yf2-assembly1,A,C,46,2,0.224
 8are-assembly1,A,B,46,3,0.681
 8are-assembly1,A,B,46,0,0.708
 8are-assembly1,A,B,46,4,0.656

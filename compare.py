@@ -42,6 +42,7 @@ def compare(spec):
     ref, mode = (side.split(",") for side in spec.split(":"))
     if len(ref) != len(mode):
         sys.exit(f"{spec}: as many reference runs as mode runs")
+    pool.same_lookup(ref + mode)
     seeds = [[run_seeds(r) for r in side] for side in (ref, mode)]
     for side, runs in zip(seeds, (ref, mode)):
         if len(set().union(*side)) != sum(map(len, side)):

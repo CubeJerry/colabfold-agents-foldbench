@@ -16,6 +16,17 @@ FILES = ("interface_protein_protein_ost.csv", "interface_antibody_antigen_ost.cs
 CUT, MARGIN, DRAWS = 0.23, -2.0, 20000
 
 
+def same_lookup(runs):
+    """Stop unless all runs were scored with the same interface lookup (foldbench_eval.py)"""
+    found = {}
+    for run in runs:
+        path = os.path.join(run, "eval/lookup.txt")
+        found.setdefault(open(path).read().strip() if os.path.isfile(path) else "", []).append(run)
+    if len(found) > 1:
+        sys.exit("These runs were scored before FoldBench's interface lookup was corrected, and the others after:\n  "
+                 + "\n  ".join(found.get("", [])) + "\nRun score.py on them again: it reuses the finished comparisons and folds nothing.")
+
+
 def _score_key(raw):
     try:
         v = float(raw)
@@ -100,6 +111,7 @@ def main(pairs):
         a, b = p.split(":")
         a, b = a.split(","), b.split(",")
         if len(a) != len(b): sys.exit(f"{p}: as many default runs as mode runs")
+        same_lookup(a + b)
         b = paired_by_seed(a, b)
         listed = [set() for _ in a]      # (each seed's interfaces, in either run)
         A, B = ({k + (i,): v for i, r in enumerate(rs) for k, v in top(r, listed[i]).items()} for rs in (a, b))

@@ -98,9 +98,15 @@ for s in 50 51 52 53 54 55; do
 done
 ```
 
-It writes `summary.csv` (success rate per task) and `coverage.csv` (how many interfaces could be scored). FoldBench's evaluation is
-used unchanged. Five interfaces cannot be scored even with the crystal itself (two each in 7uyn and 8f60, one in
+It writes `summary.csv` (success rate per task) and `coverage.csv` (how many interfaces could be scored). It is FoldBench's
+evaluation with one correction of its own, below. Five interfaces cannot be scored even with the crystal itself (two each in 7uyn and 8f60, one in
 8ork); they count for nobody.
+
+> **Scored something before December 28, 18:22 UTC? Pull this repository and run `score.py` on it again.** It reuses the finished
+> comparisons and folds nothing. FoldBench at the commit we use could give an interface the DockQ of another one in the same complex.
+> FoldBench [corrected that](https://github.com/BEAM-Labs/FoldBench/commit/9eb9e9a19ee8a970f7961402d5077cb0009268e0) on December 7, and
+> `foldbench_eval.py` now applies that one correction. In our 978 kept runs it changed 16% of the protein interfaces' values, 4% by more
+> than 0.05. `compare.py` refuses to compare a run scored before with one scored after. The reference scores here are corrected.
 
 ## 5. Compare
 
@@ -118,8 +124,8 @@ Both limits are on the **lower end of the 95% interval**, so a build has to show
 | change in the share of acceptable interfaces (DockQ ≥ 0.23) | the whole interval is above **−2 points** |
 
 The interval resamples targets, with all seeds of a target kept together. For scale, WARP's S5 build in 8-bit at `--approx=2`, on
-seeds 50 to 55 against the reference here, gives −0.0111 [−0.0241, +0.0005] and −0.25 [−2.26, +1.70]: close, and not within either
-limit.
+seeds 50 to 55 against the reference here, gives −0.0093 [−0.0211, +0.0019] and 0.00 [−1.82, +1.88]: within the limit on the share,
+and just outside it on mean DockQ.
 
 **How to read the two.** For one model, the change in mean DockQ is the main result. The share is noisier, because a small shift in a
 borderline structure flips it, and its limit suits several models pooled. In the
