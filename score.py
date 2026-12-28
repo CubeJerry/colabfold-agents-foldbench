@@ -2,8 +2,10 @@
 every sample against the ground truth) and task_score_summary.py (each target's top-ranked sample: success rate for an
 interface - DockQ >= 0.23, or ligand RMSD < 2 A with lDDT-PLI > 0.8 - and mean lDDT for a monomer).
 
-    <venv with biotite>/python score.py --run=<dir> --foldbench=<FoldBench clone> --truth=<ground truth dir>
-           --ost=<the FoldBench conda env's bin>
+    scorer/py/bin/python score.py --run=<dir>
+
+with what get_inputs.py unpacked. With an installation of your own: a Python with requirements.txt, and --foldbench=<FoldBench
+clone> --truth=<ground truth dir> --ost=<the FoldBench conda env's bin>.
 
 Each sample is first given FoldBench's postprocessing (algorithms/Protenix/postprocess.py: occupancy 1, B-factor 0, an
 entity table of polymer and non-polymer), as every model on its leaderboard was. Writes <run>/eval/ (FoldBench's
@@ -54,11 +56,15 @@ def postprocess(src, dst):
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--run", required=True)
-ap.add_argument("--foldbench", required=True)
-ap.add_argument("--truth", required=True)
-ap.add_argument("--ost", required=True, help="the bin/ of FoldBench's conda environment (ost, its python)")
+HERE = os.path.dirname(os.path.abspath(__file__))
+ap.add_argument("--foldbench", default=os.path.join(HERE, "scorer", "foldbench"))
+ap.add_argument("--truth", default=os.path.join(HERE, "data", "structures"))
+ap.add_argument("--ost", default=os.path.join(HERE, "scorer", "ost", "bin"), help="the bin/ of FoldBench's conda environment (ost, its python)")
 args = ap.parse_args()
 run, fb, ost = os.path.abspath(args.run), os.path.abspath(args.foldbench), os.path.abspath(args.ost)
+for path in (run, fb, ost, os.path.abspath(args.truth)):
+    if len(path.split()) != 1:
+        sys.exit(f"{path}: FoldBench's scripts pass paths to a shell unquoted, so a path cannot hold a space")
 ev = os.path.join(run, "eval")
 post = os.path.join(ev, "post")
 os.makedirs(post, exist_ok=True)

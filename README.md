@@ -7,41 +7,52 @@ It holds:
 
 - **The frozen inputs**, 150 [FoldBench](https://github.com/BEAM-Labs/FoldBench) targets as AlphaFold 3 job files with their
   alignments inside. Nobody has to search again, and everyone folds the same thing.
-- **The code** to fold them with a `cf-af3` build, score them with FoldBench's own evaluation, and compare two builds.
+- **The experimental structures** of those 150 targets, which predictions are scored against.
+- **The scorer, ready to run**: FoldBench's own evaluation with OpenStructure, DockQ v2 and every package they need.
+- **The code** to fold the targets with a `cf-af3` build, score them, and compare two builds.
 - **Reference scores** of the December 8 program for OpenBind-0, 12 seeds.
 
 This is a check of accuracy. For speed, see the [challenge](https://github.com/sokrypton/colabfold-agents/blob/main/CHALLENGE.md).
 
-## 1. Get the inputs
+## 1. Get everything
 
 ```bash
 git clone https://github.com/sokrypton/colabfold-agents-foldbench && cd colabfold-agents-foldbench
 python3 get_inputs.py
 ```
 
-It downloads 101 MB, unpacks 656 MB into `data/inputs/`, and checks every file against [`SHA256SUMS`](SHA256SUMS).
+One command downloads, unpacks and checks it all (420 MB to download, 2.2 GB on disk):
+
+| what | download | where |
+|---|---|---|
+| the inputs, with their alignments | 101 MB | `data/inputs/` |
+| the experimental structures | 15 MB | `data/structures/` |
+| the scorer, for Linux x86_64 | 304 MB | `scorer/` |
+
+On a machine that only folds, add `--no-scorer`. Scoring needs no GPU. Keep the repository in a folder whose path has no spaces:
+FoldBench's own scripts cannot handle them.
 
 **Do not search the alignments again.** The server's databases change, so new alignments give other scores.
 
-## 2. Set up the scorer (CPU, once)
+**Where it comes from.** The structures are FoldBench's own reference files, unchanged: the 150 we need of the 1,522 in the
+[package its authors share](https://github.com/BEAM-Labs/FoldBench#readme) (1.1 GB, on Google Drive, needed only to score other
+targets). They come from the [Protein Data Bank](https://www.rcsb.org), whose data is free of copyright restrictions (CC0). The scorer
+holds FoldBench at commit 4273f68, OpenStructure 2.8.0 and their dependencies; `scorer/PACKAGES.tsv` lists each with its licence and
+source.
+
+## 2. Or install the scorer yourself
+
+Skip this unless you want your own installation, or the bundle does not run on your machine.
 
 ```bash
-mkdir -p fb
-
-# FoldBench: its evaluation code and target lists, at the commit we use
 git clone https://github.com/BEAM-Labs/FoldBench fb/src && git -C fb/src checkout 4273f68
-
-# the experimental structures predictions are scored against: 1,522 mmCIF files, 1.1 GB, in the package
-# FoldBench's authors share on Google Drive (the link in their README). Only scoring needs them, folding does not
-python3 -m venv fb/py && fb/py/bin/pip install -r requirements.txt gdown
-fb/py/bin/gdown 17KdWDXKATaeHF6inPxhPHIRuIzeqiJxS -O fb/gt.tar
-echo "69d72dbbddaa4a6b4005220b8eafc09d1a0f7575dcf3783686e7847655f3e1c9  fb/gt.tar" | sha256sum -c && mkdir -p fb/gt && tar -xf fb/gt.tar -C fb/gt
+python3 -m venv fb/py && fb/py/bin/pip install -r requirements.txt      # Python 3.12 or newer
 
 # FoldBench's environment (OpenStructure 2.8, DockQ v2), with two pins its own file misses
 micromamba create -y -p fb/ost -f fb/src/environment.yml && micromamba install -y -p fb/ost libboost=1.82 libtiff=4.4
 ```
 
-`requirements.txt` needs Python 3.12 or newer.
+Then use `fb/py/bin/python` below, and give `score.py` `--foldbench=fb/src --ost=fb/ost/bin`.
 
 ## 3. Fold
 
@@ -65,8 +76,9 @@ done
 | [`faster`](https://github.com/sokrypton/colabfold-cuda/tree/faster) | any | `-- --no-fp8 --approx=2` | `-- --fp8 --approx=2` |
 | [WARP, `opus-55-opt-h100`](https://github.com/sokrypton/colabfold-cuda/tree/opus-55-opt-h100) | H100 | `-- --no-fp8 --approx=2` | `-- --approx=2` |
 
-Do not rely on the default. `faster` is moving to WARP's flags, where an H100 folds in 8-bit unless `--no-fp8`. Until that lands, an
-H100 run on `faster` with neither `--fp8` nor `--no-fp8` is 16-bit. The commands above mean the same before and after.
+Do not rely on the default. Since [d9a8ab07](https://github.com/sokrypton/colabfold-cuda/commit/d9a8ab07) an H100 folds in 8-bit on
+`faster` unless `--no-fp8`, as on WARP's branch. Before it, a run with neither flag was 16-bit. The commands above mean the same on both
+sides of that change.
 Token merging (`--toma`, on WARP's branch only) stays off unless it is what you are testing. Flags change, so check your branch's own
 notes, and always report the full command.
 
@@ -82,7 +94,7 @@ notes, and always report the full command.
 
 ```bash
 for s in 50 51 52 53 54 55; do
-  fb/py/bin/python score.py --run=runs/mine-s$s --foldbench=fb/src --truth=fb/gt/ground_truth_20250520 --ost=fb/ost/bin
+  scorer/py/bin/python score.py --run=runs/mine-s$s
 done
 ```
 
@@ -95,7 +107,7 @@ used unchanged. Five interfaces cannot be scored even with the crystal itself (t
 ```bash
 ref=$(printf 'reference/stock-28175e1d-openbind0-s%s,' 50 51 52 53 54 55)
 mine=$(printf 'runs/mine-s%s,' 50 51 52 53 54 55)
-fb/py/bin/python compare.py "${ref%,}:${mine%,}"
+scorer/py/bin/python compare.py "${ref%,}:${mine%,}"
 ```
 
 Both limits are on the **lower end of the 95% interval**, so a build has to show it is close, not just fail to look different:
@@ -120,7 +132,7 @@ as valid, and a region that was low confidence to begin with moves freely. Neith
 structure, averaged over many targets and seeds. FoldBench's script searches the possible matchings of identical chains, so relabelled
 copies are not penalised. A valid interface that the experiment does not show still scores low, so one target's change says little.
 
-`python3 pool.py <reference>:<mode> …` pools the share over several models.
+`scorer/py/bin/python pool.py <reference>:<mode> …` pools the share over several models.
 
 ## Rules for a result others can trust
 
