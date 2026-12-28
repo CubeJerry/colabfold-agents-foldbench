@@ -33,8 +33,8 @@ def interval(rows, rng):
 def run_seeds(run):
     with open(os.path.join(run, "eval/run/prediction_reference.csv")) as f:
         found = {int(r["seed"]) for r in csv.DictReader(f)}
-    if not found:
-        sys.exit(f"{run}: no scored prediction")
+    if len(found) != 1:      # (the top sample is the best of all seeds in a folder: two seeds there would count as one)
+        sys.exit(f"{run}: {len(found)} seeds scored, and a run folder here holds one")
     return found
 
 
