@@ -8,7 +8,8 @@ model's own. Environment variables reach cf-af3 as they are, and those that star
 --seeds: these seeds alone; without it, the input's own five.
 
 Writes <run>/pred/<pdb_id>/<pdb_id>.cif and its samples and JSONs, <run>/pred/<pdb_id>/fold.log, and <run>/status.csv (a row a target:
-exit status, seconds, tokens). A run skips successful folds and retries the rest. The status is "running" until the fold finishes,
+exit status, seconds, tokens). A run skips successful folds and retries the rest; a folder that holds another build or
+other settings is refused. The status is "running" until the fold finishes,
 "timeout" on timeout and "empty" for exit 0 without a non-empty .cif. <run>/run.json records the settings, the binary's sha256 and git
 commit, and the GPU.
 """
@@ -87,14 +88,25 @@ def main(argv=None):
         "binary_sha256": sha,
         "commit": _sh(repo, "git", "rev-parse", "HEAD"),
         "dirty": None if git_status is None else bool(git_status),
-        "gpu": _sh(repo, "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader", "-i", "0"),
+        "gpu": _sh(repo, "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader", "-i",
+                   os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip() or "0"),
         "seeds": args.seeds or "the input's",
         "settings": args.settings,
         "extra": extra,
         "env": {k: v for k, v in sorted(os.environ.items()) if k.startswith(("AF3_", "LF_"))},
         "subset": os.path.basename(args.subset),
     }
+    with open(args.subset) as f:
+        targets = list(dict.fromkeys(f.read().split()))
     run_json = os.path.join(args.run, "run.json")
+    run_meta["targets"] = targets
+    if os.path.exists(run_json):      # (a run folder holds one build, one setting: a second one would pass for the first)
+        with open(run_json, encoding="utf-8") as f:
+            old = json.load(f)
+        changed = [k for k in ("model", "binary_sha256", "gpu", "seeds", "settings", "extra", "env") if old.get(k) != run_meta[k]]
+        if changed:
+            sys.exit(f"{args.run} holds another run (different " + ", ".join(changed) + "): give this one its own --run folder")
+        run_meta["targets"] = list(dict.fromkeys(old.get("targets", []) + targets))      # (the smoke list first, then all)
     with open(run_json + ".part", "w", encoding="utf-8") as f:
         json.dump(run_meta, f, indent=1)
     os.replace(run_json + ".part", run_json)
@@ -107,9 +119,6 @@ def main(argv=None):
             status = {r["pdb_id"]: r for r in csv.DictReader(f)}
     else:
         status = {}
-    with open(args.subset) as f:
-        targets = [t for t in f.read().split() if t]
-
     def folded_ok(t):
         out = os.path.join(args.run, "pred", t, f"{t}.cif")
         return has_output(out) and (t not in status or str(status[t]["exit"]) == "0")

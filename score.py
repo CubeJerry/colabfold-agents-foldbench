@@ -106,7 +106,7 @@ with open(os.path.join(ev, NAME, "prediction_reference.csv"), "w", newline="") a
     w.writerows(refs)
 
 # the run's targets: FoldBench's task files cut to the subset the run was given (run.json), so an unfolded target stays
-subset = set(open(json.load(open(os.path.join(run, "run.json")))["subset"]).read().split())
+subset = set(json.load(open(os.path.join(run, "run.json")))["targets"])
 tdir = os.path.join(ev, "targets")
 os.makedirs(tdir, exist_ok=True)
 for old in os.listdir(tdir):

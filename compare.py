@@ -3,7 +3,7 @@
 
     python3 compare.py <reference run>[,<run>...]:<mode run>[,<run>...] [...]
 
-One pair of lists a model, one run folder a seed, as many on each side. For each model, over the interfaces of the
+One pair of lists a model, one run folder a seed, the same seeds on each side in any order. For each model, over the interfaces of the
 top-ranked sample (interfaces of protein with protein, antibody, peptide, DNA and RNA):
 
   mean DockQ         the change, and its 95% interval; within the limit when the whole interval is above -0.02
@@ -13,6 +13,7 @@ The interval is a paired bootstrap: 20,000 resamples of the targets, all seeds o
 those the reference scored: one the mode has no score for counts as not acceptable, and is left out of the mean; one only the
 mode scored is left out. Both counts are printed.
 Exit status 0 when every model is within both limits."""
+import csv
 import os
 import sys
 
@@ -29,11 +30,25 @@ def interval(rows, rng):
     return np.percentile(s[:, 1] / s[:, 0], (2.5, 97.5))
 
 
+def run_seeds(run):
+    with open(os.path.join(run, "eval/run/prediction_reference.csv")) as f:
+        found = {int(r["seed"]) for r in csv.DictReader(f)}
+    if not found:
+        sys.exit(f"{run}: no scored prediction")
+    return found
+
+
 def compare(spec):
     ref, mode = (side.split(",") for side in spec.split(":"))
     if len(ref) != len(mode):
         sys.exit(f"{spec}: as many reference runs as mode runs")
-    mode = pool.paired_by_seed(ref, mode)
+    seeds = [[run_seeds(r) for r in side] for side in (ref, mode)]
+    for side, runs in zip(seeds, (ref, mode)):
+        if len(set().union(*side)) != sum(map(len, side)):
+            sys.exit(f"{spec}: a seed twice among {', '.join(runs)}")
+    if sorted(map(sorted, seeds[0])) != sorted(map(sorted, seeds[1])):
+        sys.exit(f"{spec}: the two sides have different seeds, {[sorted(s) for s in seeds[0]]} and {[sorted(s) for s in seeds[1]]}")
+    mode = [mode[seeds[1].index(s)] for s in seeds[0]]
     A, B = ({k + (i,): v for i, run in enumerate(runs) for k, v in pool.top(run).items()} for runs in (ref, mode))
     both, judged = sorted(A.keys() & B.keys()), sorted(A)
     if not both:
