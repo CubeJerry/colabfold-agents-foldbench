@@ -59,7 +59,7 @@ def arguments(argv):
 def same_targets(runs, wanted):
     """Stop unless the runs were asked for the same targets (run.py's run.json), or all for every target of --subset: a target
     one side was never asked to fold would count as one it failed. A target asked for and not scored still counts as failed."""
-    asked = {}
+    asked, runs = {}, list(dict.fromkeys(runs))      # (a run may stand on both sides, as in a check of the tool itself)
     for run in runs:
         try:
             with open(os.path.join(run, "run.json"), encoding="utf-8") as f: found = json.load(f).get("targets")
@@ -125,6 +125,8 @@ def paired_by_seed(a, b):
         with open(os.path.join(run, "eval/run/prediction_reference.csv")) as fp:
             return tuple(sorted({integer_id(r, "seed") for r in csv.DictReader(fp)}))
     sa, sb = [seeds(r) for r in a], [seeds(r) for r in b]
+    for runs, side in ((a, sa), (b, sb)):      # (its interfaces would count twice)
+        if len(set().union(*side)) != sum(map(len, side)): sys.exit(f"a seed twice among {', '.join(runs)}")
     if sa == sb: return b
     if sorted(sa) == sorted(sb) and len(set(sb)) == len(sb): return [b[sb.index(s)] for s in sa]
     print(f"  {os.path.basename(os.path.normpath(b[0]))}: seeds {sa} against {sb}, paired as listed")

@@ -96,6 +96,14 @@ class CoverageTests(unittest.TestCase):
             self.assertFalse(compare.compare(lost, wanted))
             self.assertEqual(pool.main([lost], wanted), 1)
             self.assertIn("1 more the mode has no score for", said.getvalue())
+            self.assertNotIn("not checked", said.getvalue())
+            self.assertTrue(compare.compare(f"{root / 'all'}:{root / 'all'}"))
+            self.assertNotIn("not checked", said.getvalue())
+            run(root / "again", names, {n: "0.8" for n in names})      # (seed 1 under another name)
+            twice = f"{root / 'all'},{root / 'again'}"
+            for tool in (compare.compare, lambda spec: pool.main([spec])):
+                with self.assertRaisesRegex(SystemExit, "a seed twice"):
+                    tool(f"{twice}:{twice}")
             with self.assertRaisesRegex(SystemExit, "was not asked for 6"):
                 compare.compare(specs[0], set(names))
 
