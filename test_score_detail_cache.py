@@ -1,0 +1,162 @@
+"""Regression test for score.py detail-cache invalidation when a sample is refolded."""
+import csv
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCORE_PY = HERE / "score.py"
+def _make_ost_python(bin_dir: Path) -> Path:
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    py = bin_dir / "python"
+    py.write_text(f"#!/bin/sh\nexec {sys.executable!r} \"$@\"\n", encoding="utf-8")
+    py.chmod(py.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return py
+
+
+class ScoreDetailCacheTests(unittest.TestCase):
+    def test_refold_invalidates_only_refolded_sample_detail_cache(self):
+        if os.name == "nt":
+            self.skipTest("POSIX sh wrapper required for --ost/python")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ost_dir = root / "ost" / "bin"
+            _make_ost_python(ost_dir)
+
+            stub = root / "stub"
+            pkg = stub / "biotite" / "structure" / "io"
+            pkg.mkdir(parents=True)
+            for p in (stub / "biotite", stub / "biotite" / "structure", pkg):
+                (p / "__init__.py").write_text("", encoding="utf-8")
+            (pkg / "pdbx.py").write_text(
+                "class _Arr:\n"
+                "    def __init__(self, vals): self._vals = list(vals)\n"
+                "    def tolist(self): return list(self._vals)\n"
+                "    def __len__(self): return len(self._vals)\n"
+                "    def __eq__(self, other): return _Arr(x == other for x in self._vals)\n"
+                "    def any(self): return any(self._vals)\n"
+                "class CIFData:\n"
+                "    def __init__(self, vals): self.vals = list(vals)\n"
+                "class CIFColumn:\n"
+                "    def __init__(self, data): self.data = data\n"
+                "    def as_array(self): return _Arr(self.data.vals)\n"
+                "    def __len__(self): return len(self.data.vals)\n"
+                "class CIFCategory(dict): pass\n"
+                "class CIFFile:\n"
+                "    def __init__(self, txt):\n"
+                "        self.txt = txt\n"
+                "        self.block = {'atom_site': {\n"
+                "            'group_PDB': CIFColumn(CIFData(['ATOM'])),\n"
+                "            'label_entity_id': CIFColumn(CIFData(['1'])),\n"
+                "            'label_comp_id': CIFColumn(CIFData(['ALA'])),\n"
+                "        }}\n"
+                "    @classmethod\n"
+                "    def read(cls, p): return cls(open(p, encoding='utf-8').read())\n"
+                "    def write(self, p): open(p, 'w', encoding='utf-8').write(self.txt)\n",
+                encoding="utf-8",
+            )
+
+            fb = root / "fb"
+            (fb / "evaluation").mkdir(parents=True)
+            (fb / "targets").mkdir(parents=True)
+            (fb / "evaluation" / "__init__.py").write_text("", encoding="utf-8")
+            (fb / "evaluation" / "eval_by_ost.py").write_text(
+                "def get_structure_value(*a, **k): return (None,) * 8\n",
+                encoding="utf-8",
+            )
+            # Mimic FoldBench eval_by_ost.py caching: skip recompute if detail/{pdb}_{seed}_{sample}_structure_ost.json exists.
+            (fb / "evaluate.py").write_text(
+                "import argparse, csv, json, pathlib\n"
+                "ap = argparse.ArgumentParser()\n"
+                "ap.add_argument('--evaluation_dir', required=True)\n"
+                "ap.add_argument('--algorithm_name', required=True)\n"
+                "args, _ = ap.parse_known_args()\n"
+                "ev = pathlib.Path(args.evaluation_dir) / args.algorithm_name\n"
+                "detail = ev / 'detail'\n"
+                "raw = ev / 'raw'\n"
+                "detail.mkdir(parents=True, exist_ok=True)\n"
+                "raw.mkdir(parents=True, exist_ok=True)\n"
+                "refs = list(csv.DictReader((ev / 'prediction_reference.csv').open()))\n"
+                "out_rows = []\n"
+                "for r in refs:\n"
+                "    dpath = detail / f\"{r['pdb_id']}_{r['seed']}_{r['sample']}_structure_ost.json\"\n"
+                "    if not dpath.exists():\n"
+                "        score = float(pathlib.Path(r['prediction_path']).read_text().strip())\n"
+                "        dpath.write_text(json.dumps({'dockq': score, 'runs': 1}))\n"
+                "    cached = json.loads(dpath.read_text())\n"
+                "    out_rows.append({'pdb_id': r['pdb_id'], 'interface_chain_id_1': 'A', 'interface_chain_id_2': 'B',\n"
+                "                     'seed': r['seed'], 'sample': r['sample'], 'dockq_score': cached['dockq']})\n"
+                "with (raw / 'interface_protein_protein_ost.csv').open('w', newline='') as f:\n"
+                "    w = csv.DictWriter(f, fieldnames=['pdb_id','interface_chain_id_1','interface_chain_id_2','seed','sample','dockq_score'])\n"
+                "    w.writeheader(); w.writerows(out_rows)\n",
+                encoding="utf-8",
+            )
+            (fb / "task_score_summary.py").write_text(
+                "import argparse, pathlib\n"
+                "ap = argparse.ArgumentParser()\n"
+                "ap.add_argument('--output_path', required=True)\n"
+                "args, _ = ap.parse_known_args()\n"
+                "pathlib.Path(args.output_path).write_text('task,score\\ninterface_protein_protein,1.0\\n')\n",
+                encoding="utf-8",
+            )
+            with (fb / "targets" / "interface_protein_protein.csv").open("w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=["pdb_id", "interface_chain_id_1", "interface_chain_id_2"])
+                w.writeheader()
+                w.writerow({"pdb_id": "T1", "interface_chain_id_1": "A", "interface_chain_id_2": "B"})
+                w.writerow({"pdb_id": "T2", "interface_chain_id_1": "A", "interface_chain_id_2": "B"})
+            for task in ("interface_antibody_antigen", "interface_protein_ligand", "interface_protein_peptide",
+                         "interface_protein_dna", "interface_protein_rna", "monomer_protein", "monomer_dna", "monomer_rna"):
+                (fb / "targets" / f"{task}.csv").write_text("pdb_id,chain_id\n", encoding="utf-8")
+
+            truth = root / "truth"
+            truth.mkdir()
+            run = root / "run"
+            (run / "pred" / "T1").mkdir(parents=True)
+            (run / "pred" / "T2").mkdir(parents=True)
+            (run / "run.json").write_text(json.dumps({"targets": ["T1", "T2"], "seeds": "42"}), encoding="utf-8")
+            (run / "pred" / "T1" / "T1_sample0.cif").write_text("0.90\n", encoding="utf-8")
+            (run / "pred" / "T2" / "T2_sample0.cif").write_text("0.75\n", encoding="utf-8")
+            for tid in ("T1", "T2"):
+                with (run / "pred" / tid / f"{tid}_ranking_scores.csv").open("w", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=["seed", "sample", "ranking_score"])
+                    w.writeheader()
+                    w.writerow({"seed": "42", "sample": "0", "ranking_score": "0.9"})
+
+            env = {**os.environ, "PYTHONPATH": str(stub)}
+            cmd = [sys.executable, str(SCORE_PY), "--run", str(run), "--foldbench", str(fb),
+                   "--truth", str(truth), "--ost", str(ost_dir)]
+
+            r1 = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            # Also plant a DockQ v2 detail file for T1 and mark T2's detail file so we can verify T2 stays cached.
+            t1_dq = run / "eval" / "run" / "detail" / "T1_42_0_A_B__dockqv2.json"
+            t1_dq.write_text("{}", encoding="utf-8")
+            t2_detail = run / "eval" / "run" / "detail" / "T2_42_0_structure_ost.json"
+            t2_detail.write_text(json.dumps({"dockq": 0.75, "preserved": True}), encoding="utf-8")
+
+            # Refold ONLY T1 with a newer mtime -> T1's detail JSONs must be invalidated while T2's stays cached.
+            time.sleep(0.05)
+            t1_pred = run / "pred" / "T1" / "T1_sample0.cif"
+            t1_pred.write_text("0.10\n", encoding="utf-8")
+            os.utime(t1_pred, (time.time() + 5, time.time() + 5))
+
+            r2 = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            self.assertFalse(t1_dq.exists(), "stale DockQ v2 detail cache for refolded T1 was not removed")
+            self.assertTrue(json.loads(t2_detail.read_text()).get("preserved"), "unchanged T2 detail cache was unexpectedly deleted")
+
+            with (run / "eval" / "run" / "raw" / "interface_protein_protein_ost.csv").open() as f:
+                scores = {row["pdb_id"]: float(row["dockq_score"]) for row in csv.DictReader(f)}
+            self.assertAlmostEqual(scores["T1"], 0.10)
+            self.assertAlmostEqual(scores["T2"], 0.75)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,7 +28,7 @@ import tempfile
 
 import biotite.structure.io.pdbx as pdbx
 
-from foldbench_eval import LOOKUP, PENDING, top_rows, top_samples
+from foldbench_eval import LOOKUP, PENDING, sample_id, top_rows, top_samples
 
 TASKS = ["interface_protein_protein", "interface_antibody_antigen", "interface_protein_ligand", "interface_protein_peptide",
          "interface_protein_dna", "interface_protein_rna", "monomer_protein", "monomer_dna", "monomer_rna"]
@@ -103,9 +103,22 @@ for pdb_id in targets:
         name = r.get("file") or (f"{pdb_id}_seed{r['seed']}_sample{r['sample']}.cif" if several else f"{pdb_id}_sample{r['sample']}.cif")
         src = os.path.join(d, name)
         dst = os.path.join(post, f"{pdb_id}_seed{r['seed']}_sample{r['sample']}.cif")
-        # (a target folded again since: its new structure)
+        # (a target folded again since: its new structure; drop any cached FoldBench detail JSONs for this sample)
         if not os.path.isfile(dst) or os.path.getsize(dst) == 0 or os.path.getmtime(src) > os.path.getmtime(dst):
             postprocess(src, dst)
+            detail_dir = os.path.join(ev, NAME, "detail")
+            if os.path.isdir(detail_dir):
+                prefixes = {f"{pdb_id}_{r['seed']}_{r['sample']}_"}
+                try:
+                    s_id, p_id = sample_id({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"]})
+                    prefixes.add(f"{pdb_id}_{s_id}_{p_id}_")
+                except ValueError:
+                    pass
+                for fn in os.listdir(detail_dir):
+                    if fn.endswith(".json") and any(fn.startswith(p) for p in prefixes):
+                        path = os.path.join(detail_dir, fn)
+                        if os.path.isfile(path):
+                            os.remove(path)
         refs.append({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"], "ranking_score": r["ranking_score"],
                      "prediction_path": dst})
 # Missing markers identify old runs. A failed rescore must remain distinguishable
