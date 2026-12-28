@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Is a loss of accuracy made in the trunk or after it? Compare distograms.
+
+    python3 distogram.py --data=data --model=openbind0 --ref="/path/cf-af3 --no-fp8" \\
+            --arm="/path/cf-af3 --fp8" --arm="/path/other/cf-af3 --fp8 --approx"
+
+The distogram is read off the trunk's pair representation, before diffusion starts. So it shows the trunk's error alone, without
+the sampler's noise, and it does not care which of two equivalent chains a copy lands on, as structures do.
+
+Each --arm (and --ref) is a cf-af3 binary followed by its flags. Every one folds the same targets with the same seed, and the
+distance to the reference is the total variation distance (half the summed absolute difference of the bin probabilities),
+averaged over all token pairs: 0 = the same, 1 = nothing in common. The reference is also folded with a second seed: that distance
+is the model's own spread, the scale to read the arms against.
+
+Reading it, for a mode whose FoldBench score fell:
+  the arm's distance is well above an accepted mode's      look in the trunk first
+  it is close to an accepted mode's, or to zero            look after the trunk: diffusion, then confidence and ranking
+It says WHERE to look, never whether a change is acceptable: that is DockQ against experiment (score.py, compare.py). A trunk
+that moves little can still lose interfaces, and one that moves more need not.
+
+Use whole folds, as here (2 diffusion steps are enough): --embeddings-only runs other kernels in some builds. All the targets,
+not a few: some jump between two answers. NumPy is the only requirement.
+"""
+import argparse
+import csv
+import math
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+
+# 19 of the kit's 150 targets, small to large
+TARGETS = ("7yf2 8h63 8d9z 8qrt 8sao 8bvf 8iqa 9bt4 8ivx 8vyl 8fxv 7yzt 8v52 7z2m 8q1k 8x5v 7txy 8w8l 8jgg").split()
+
+
+def distance(a, b):
+    if a.shape != b.shape:
+        raise ValueError(f"distograms of different shapes: {a.shape} and {b.shape}")
+    return float(0.5 * np.abs(a.astype(np.float64) - b.astype(np.float64)).sum(-1).mean())
+
+
+def summary(values, base):
+    """Geometric mean of values/base over the targets, with a 95% interval (normal, on the logarithms)."""
+    q = [math.log(values[t] / base[t]) for t in values if t in base and values[t] > 0 and base[t] > 0]
+    if len(q) < 2:
+        return None
+    m = sum(q) / len(q)
+    s = 1.96 * math.sqrt(sum((x - m) ** 2 for x in q) / (len(q) - 1) / len(q))
+    return math.exp(m), math.exp(m - s), math.exp(m + s), len(q)
+
+
+def fold(command, args, seed, folder):
+    binary, *flags = shlex.split(command)
+    binary = os.path.abspath(os.path.expanduser(binary))
+    jobs = os.path.join(folder, "jobs.txt")
+    with open(jobs, "w") as f:
+        for t in args.targets:
+            job = os.path.join(args.data, "inputs", f"{t}-assembly1.json")
+            f.write(f"{os.path.join(folder, t)}.cif --job={job}\n")
+    cmd = [binary, f"--model={args.model}", f"--batch={jobs}", *shlex.split(args.settings), f"--seed={seed}", "--save-distogram", *flags]
+    r = subprocess.run(cmd, cwd=os.path.dirname(binary), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    out = {}
+    for t in args.targets:
+        p = os.path.join(folder, f"{t}_distogram.npy")
+        if os.path.isfile(p):
+            out[t] = np.load(p)
+    if r.returncode or len(out) < len(args.targets):
+        print(f"exit {r.returncode}, {len(out)} of {len(args.targets)} distograms: {shlex.join(cmd)}\n" + r.stdout[-1500:], file=sys.stderr)
+    if not out:
+        sys.exit(1)
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", required=True, help="the kit's data folder (get_inputs.py)")
+    ap.add_argument("--model", default="openbind0")
+    ap.add_argument("--ref", required=True, help="'<cf-af3> <flags>' that the others are held to, normally 16-bit without --approx")
+    ap.add_argument("--arm", action="append", required=True, help="'<cf-af3> <flags>', repeatable; ratios are against the first")
+    ap.add_argument("--settings", default="--recycles=10 --steps=2 --samples=1")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--targets", default=",".join(TARGETS), type=lambda s: [t for t in s.split(",") if t])
+    ap.add_argument("--csv", help="write the distances here")
+    args = ap.parse_args(argv)
+    args.data = os.path.abspath(args.data)
+    names, rows = [], []
+    with tempfile.TemporaryDirectory(prefix="distogram-") as tmp:
+        def run(name, command, seed):
+            d = os.path.join(tmp, str(len(os.listdir(tmp)))); os.mkdir(d)
+            print(f"folding: {name}", flush=True)
+            return fold(command, args, seed, d)
+        ref = run("reference", args.ref, args.seed)
+        for name, command, seed in [("reference, other seed", args.ref, args.seed + 1)] + [(a, a, args.seed) for a in args.arm]:
+            got = run(name, command, seed)
+            names.append(name); rows.append({t: distance(got[t], ref[t]) for t in args.targets if t in got and t in ref})
+    print(f"\n{'target':8} " + " ".join(f"{('seed' if i == 0 else 'arm ' + str(i)):>9}" for i in range(len(names))))
+    for t in args.targets:
+        print(f"{t:8} " + " ".join(f"{r[t]:9.5f}" if t in r else f"{'-':>9}" for r in rows))
+    print("\ndistance to the reference")
+    for i, (name, r) in enumerate(zip(names, rows)):
+        v = sorted(r.values()); same = sum(x == 0 for x in v)
+        line = f"  {name}: mean {sum(v) / len(v):.5f}, median {float(np.median(v)):.5f} over {len(v)} targets" + (f" ({same} identical)" if same else "")
+        if i > 1:
+            s = summary(r, rows[1])
+            if s:
+                line += f"; x{s[0]:.3f} [{s[1]:.3f}, {s[2]:.3f}] of the first arm's (geometric mean, {s[3]} targets where both differ)"
+        print(line)
+    if args.csv:
+        with open(args.csv, "w", newline="") as f:
+            w = csv.writer(f); w.writerow(["pdb_id", *names])
+            for t in args.targets:
+                w.writerow([t, *(r.get(t, "") for r in rows)])
+
+
+if __name__ == "__main__":
+    main()

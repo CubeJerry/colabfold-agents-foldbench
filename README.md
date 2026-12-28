@@ -140,6 +140,18 @@ copies are not penalised. A valid interface that the experiment does not show st
 
 `scorer/py/bin/python pool.py <reference>:<mode> …` pools the share over several models.
 
+## If a mode misses: is it the trunk?
+
+```
+python3 distogram.py --data=data --ref="/path/cf-af3 --no-fp8" --arm="/path/cf-af3 --fp8" --arm="/path/cf-af3 --fp8 --approx"
+```
+
+The distogram is read off the trunk before diffusion starts, so it shows the trunk's error alone. If an arm sits well above a mode that
+passed, look in the trunk first. If it sits close to one, look after the trunk: diffusion, then confidence and ranking. The table also
+gives the distance between two seeds of the reference, as a scale. 19 targets, one sample, two diffusion steps; needs NumPy only.
+
+It says where to look. Whether a change is acceptable is decided by DockQ alone (steps 4 and 5).
+
 ## Rules for a result others can trust
 
 1. **Write down the build, the flags and the seeds before you fold.** Then look once, after all of them are scored.
