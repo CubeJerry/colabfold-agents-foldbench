@@ -1,0 +1,63 @@
+"""A completed score must describe the current predictions and target list."""
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+if __package__:
+    from . import run
+else:
+    import run
+
+
+class ResumeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_retry_or_extension_invalidates_the_old_evaluation(self):
+        folder = self.root / "folds"
+        binary = self.root / "cf-af3"
+        binary.write_text("fixture")
+        subset = self.root / "subset.txt"
+        (self.root / "manifest.csv").write_text("pdb_id,tokens\nT1,10\nT2,20\n")
+        for target in ("T1", "T2"):
+            pred = folder / "pred" / target
+            pred.mkdir(parents=True)
+            (pred / (target + ".cif")).write_text("fold")
+        args = [f"--data={self.root}", f"--subset={subset}", f"--run={folder}", f"--binary={binary}", "--model=x"]
+        marker = folder / "eval/lookup.txt"
+
+        def submit(targets, expected):
+            subset.write_text(targets)
+            with mock.patch.object(run, "_sh", return_value=None), \
+                 mock.patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "")), \
+                 mock.patch("sys.stdout", new=io.StringIO()), self.assertRaises(SystemExit) as stop:
+                run.main(args)
+            self.assertEqual(stop.exception.code, expected)
+
+        submit("T1\n", 0)
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text("ready")
+        submit("T1\n", 0)
+        self.assertEqual(marker.read_text(), "ready")
+        submit("T2\nT2\n", 0)
+        self.assertEqual(marker.read_text(), "")
+        meta = folder / "run.json"
+        self.assertEqual(json.loads(meta.read_text())["targets"], ["T1", "T2"])
+        marker.write_text("ready")
+        before = meta.read_bytes()
+        submit("T3\n", f"{subset}: targets absent from manifest.csv: ['T3']")
+        self.assertEqual(meta.read_bytes(), before)
+        self.assertEqual(marker.read_text(), "ready")
+        (folder / "pred/T1/T1.cif").unlink()
+        submit("T1\n", 1)
+        self.assertEqual(marker.read_text(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

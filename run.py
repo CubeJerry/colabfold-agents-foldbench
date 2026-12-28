@@ -98,6 +98,14 @@ def main(argv=None):
     }
     with open(args.subset) as f:
         targets = list(dict.fromkeys(f.read().split()))
+    if not targets:
+        sys.exit(f"{args.subset}: no targets in it")
+    with open(os.path.join(args.data, "manifest.csv"), newline="") as f:
+        tokens = {r["pdb_id"]: int(r["tokens"]) for r in csv.DictReader(f)}
+    missing = set(targets) - tokens.keys()
+    if missing:
+        sys.exit(f"{args.subset}: targets absent from manifest.csv: {sorted(missing)[:4]}")
+    old = {}
     run_json = os.path.join(args.run, "run.json")
     run_meta["targets"] = targets
     if os.path.exists(run_json):      # (a run folder holds one build, one setting: a second one would pass for the first)
@@ -107,12 +115,6 @@ def main(argv=None):
         if changed:
             sys.exit(f"{args.run} holds another run (different " + ", ".join(changed) + "): give this one its own --run folder")
         run_meta["targets"] = list(dict.fromkeys(old.get("targets", []) + targets))      # (the smoke list first, then all)
-    with open(run_json + ".part", "w", encoding="utf-8") as f:
-        json.dump(run_meta, f, indent=1)
-    os.replace(run_json + ".part", run_json)
-
-    with open(os.path.join(args.data, "manifest.csv"), newline="") as f:
-        tokens = {r["pdb_id"]: int(r["tokens"]) for r in csv.DictReader(f)}
     status_path = os.path.join(args.run, "status.csv")
     if os.path.exists(status_path):
         with open(status_path, newline="") as f:
@@ -122,6 +124,19 @@ def main(argv=None):
     def folded_ok(t):
         out = os.path.join(args.run, "pred", t, f"{t}.cif")
         return has_output(out) and (t not in status or str(status[t]["exit"]) == "0")
+
+    # A previous score may cover a smaller list or an earlier attempt.
+    # Mark it pending before exposing any new requests or changing a fold.
+    ev = os.path.join(args.run, "eval")
+    # Both comparison tools reject an empty marker. Keep run.py standalone.
+    if os.path.isdir(ev) and (old.get("targets") != run_meta["targets"] or any(not folded_ok(t) for t in targets)):
+        lookup = os.path.join(ev, "lookup.txt")
+        with open(lookup + ".part", "w"):
+            pass
+        os.replace(lookup + ".part", lookup)
+    with open(run_json + ".part", "w", encoding="utf-8") as f:
+        json.dump(run_meta, f, indent=1)
+    os.replace(run_json + ".part", run_json)
 
     def record(pdb_id, code, seconds):
         status[pdb_id] = {"pdb_id": pdb_id, "exit": code, "seconds": seconds, "tokens": tokens[pdb_id]}
