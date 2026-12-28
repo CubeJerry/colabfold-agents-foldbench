@@ -105,7 +105,10 @@ for pdb_id in targets:
         dst = os.path.join(post, f"{pdb_id}_seed{r['seed']}_sample{r['sample']}.cif")
         # (a target folded again since: its new structure; drop any cached FoldBench detail JSONs for this sample)
         if not os.path.isfile(dst) or os.path.getsize(dst) == 0 or os.path.getmtime(src) > os.path.getmtime(dst):
-            postprocess(src, dst)
+            # Written beside its place and moved in last: a run stopped halfway finds the old structure still there and
+            # starts this sample again, so it can never keep the old details.
+            staged = dst[:-4] + ".new.cif"
+            postprocess(src, staged)
             detail_dir = os.path.join(ev, NAME, "detail")
             if os.path.isdir(detail_dir):
                 prefixes = {f"{pdb_id}_{r['seed']}_{r['sample']}_"}
@@ -119,6 +122,7 @@ for pdb_id in targets:
                         path = os.path.join(detail_dir, fn)
                         if os.path.isfile(path):
                             os.remove(path)
+            os.replace(staged, dst)
         refs.append({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"], "ranking_score": r["ranking_score"],
                      "prediction_path": dst})
 # Missing markers identify old runs. A failed rescore must remain distinguishable
