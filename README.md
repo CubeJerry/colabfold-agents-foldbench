@@ -31,9 +31,11 @@ mkdir -p fb
 # FoldBench: its evaluation code and target lists, at the commit we use
 git clone https://github.com/BEAM-Labs/FoldBench fb/src && git -C fb/src checkout 4273f68
 
-# the crystal structures FoldBench scores against (Google Drive, 1,522 files)
+# the experimental structures predictions are scored against: 1,522 mmCIF files, 1.1 GB, in the package
+# FoldBench's authors share on Google Drive (the link in their README). Only scoring needs them, folding does not
 python3 -m venv fb/py && fb/py/bin/pip install -r requirements.txt gdown
-fb/py/bin/gdown 17KdWDXKATaeHF6inPxhPHIRuIzeqiJxS -O fb/gt.zip && unzip -q fb/gt.zip -d fb/gt
+fb/py/bin/gdown 17KdWDXKATaeHF6inPxhPHIRuIzeqiJxS -O fb/gt.tar
+echo "69d72dbbddaa4a6b4005220b8eafc09d1a0f7575dcf3783686e7847655f3e1c9  fb/gt.tar" | sha256sum -c && mkdir -p fb/gt && tar -xf fb/gt.tar -C fb/gt
 
 # FoldBench's environment (OpenStructure 2.8, DockQ v2), with two pins its own file misses
 micromamba create -y -p fb/ost -f fb/src/environment.yml && micromamba install -y -p fb/ost libboost=1.82 libtiff=4.4
