@@ -18,6 +18,9 @@ Reading it, for a mode whose FoldBench score fell:
 It says WHERE to look, never whether a change is acceptable: that is DockQ against experiment (score.py, compare.py). A trunk
 that moves little can still lose interfaces, and one that moves more need not.
 
+Every arm is compared with the reference only: two arms at the same distance from it can still differ from each other. To compare two
+builds directly, make one of them the reference. A change after the trunk alone must then read "same" for every target.
+
 Use whole folds, as here (2 diffusion steps are enough): --embeddings-only runs other kernels in some builds. All the targets,
 not a few: some jump between two answers. NumPy is the only requirement.
 """
@@ -34,6 +37,11 @@ import numpy as np
 
 # 19 of the kit's 150 targets, small to large
 TARGETS = ("7yf2 8h63 8d9z 8qrt 8sao 8bvf 8iqa 9bt4 8ivx 8vyl 8fxv 7yzt 8v52 7z2m 8q1k 8x5v 7txy 8w8l 8jgg").split()
+
+
+def show(x):
+    """`same` only for an exact match; a small distance is never printed as 0.00000"""
+    return "same" if x == 0 else f"{x:.5f}" if x >= 1e-4 else f"{x:.1e}"
 
 
 def distance(a, b):
@@ -98,11 +106,11 @@ def main(argv=None):
             names.append(name); rows.append({t: distance(got[t], ref[t]) for t in args.targets if t in got and t in ref})
     print(f"\n{'target':8} " + " ".join(f"{('seed' if i == 0 else 'arm ' + str(i)):>9}" for i in range(len(names))))
     for t in args.targets:
-        print(f"{t:8} " + " ".join(f"{r[t]:9.5f}" if t in r else f"{'-':>9}" for r in rows))
+        print(f"{t:8} " + " ".join(f"{show(r[t]):>9}" if t in r else f"{'-':>9}" for r in rows))
     print("\ndistance to the reference")
     for i, (name, r) in enumerate(zip(names, rows)):
         v = sorted(r.values()); same = sum(x == 0 for x in v)
-        line = f"  {name}: mean {sum(v) / len(v):.5f}, median {float(np.median(v)):.5f} over {len(v)} targets" + (f" ({same} identical)" if same else "")
+        line = f"  {name}: mean {show(sum(v) / len(v))}, median {show(float(np.median(v)))} over {len(v)} targets" + (f" ({same} identical)" if same else "")
         if i > 1:
             s = summary(r, rows[1])
             if s:
