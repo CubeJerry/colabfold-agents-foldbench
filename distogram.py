@@ -22,13 +22,15 @@ Every arm is compared with the reference only: two arms at the same distance fro
 builds directly, make one of them the reference. A change after the trunk alone must then read "same" for every target.
 
 Use whole folds, as here (2 diffusion steps are enough): --embeddings-only runs other kernels in some builds. All the targets,
-not a few: some jump between two answers. NumPy is the only requirement.
+not a few: some jump between two answers. NumPy is the only requirement, and
+about 12 GB of temporary space (TMPDIR says where): the reference's maps and those of the arm being folded.
 """
 import argparse
 import csv
 import math
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,7 +49,10 @@ def show(x):
 def distance(a, b):
     if a.shape != b.shape:
         raise ValueError(f"distograms of different shapes: {a.shape} and {b.shape}")
-    return float(0.5 * np.abs(a.astype(np.float64) - b.astype(np.float64)).sum(-1).mean())
+    total = 0.0
+    for i in range(0, len(a), 64):              # (the maps stay on disk: a long target's is half a gigabyte)
+        total += np.abs(np.asarray(a[i:i + 64], np.float64) - np.asarray(b[i:i + 64], np.float64)).sum()
+    return float(0.5 * total / (a.size // a.shape[-1]))
 
 
 def summary(values, base):
@@ -74,7 +79,7 @@ def fold(command, args, seed, folder):
     for t in args.targets:
         p = os.path.join(folder, f"{t}_distogram.npy")
         if os.path.isfile(p):
-            out[t] = np.load(p)
+            out[t] = np.load(p, mmap_mode="r")
     if r.returncode or len(out) < len(args.targets):
         print(f"exit {r.returncode}, {len(out)} of {len(args.targets)} distograms: {shlex.join(cmd)}\n" + r.stdout[-1500:], file=sys.stderr)
     if not out:
@@ -97,13 +102,15 @@ def main(argv=None):
     names, rows = [], []
     with tempfile.TemporaryDirectory(prefix="distogram-") as tmp:
         def run(name, command, seed):
-            d = os.path.join(tmp, str(len(os.listdir(tmp)))); os.mkdir(d)
+            d = tempfile.mkdtemp(dir=tmp)
             print(f"folding: {name}", flush=True)
-            return fold(command, args, seed, d)
-        ref = run("reference", args.ref, args.seed)
+            return fold(command, args, seed, d), d
+        ref, _ = run("reference", args.ref, args.seed)
         for name, command, seed in [("reference, other seed", args.ref, args.seed + 1)] + [(a, a, args.seed) for a in args.arm]:
-            got = run(name, command, seed)
+            got, folder = run(name, command, seed)
             names.append(name); rows.append({t: distance(got[t], ref[t]) for t in args.targets if t in got and t in ref})
+            del got
+            shutil.rmtree(folder)               # (compared: only the reference's maps are kept)
     print(f"\n{'target':8} " + " ".join(f"{('seed' if i == 0 else 'arm ' + str(i)):>9}" for i in range(len(names))))
     for t in args.targets:
         print(f"{t:8} " + " ".join(f"{show(r[t]):>9}" if t in r else f"{'-':>9}" for r in rows))
