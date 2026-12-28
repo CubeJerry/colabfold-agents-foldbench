@@ -113,6 +113,11 @@ borderline structure flips it, and its limit suits several models pooled. In the
 −0.5 points [−2.5, +1.4], which would miss the share limit here. So report both numbers with their intervals. A miss on the share alone
 calls for more seeds, fixed in advance, or more models; it does not show that the build is worse.
 
+**Do not judge a build by how far its structures move from another build's.** A homo-oligomer can form a different interface that is just
+as valid, and a region that was low confidence to begin with moves freely. Neither makes a fold worse. Use DockQ against the experimental
+structure, averaged over many targets and seeds. FoldBench's script searches the possible matchings of identical chains, so relabelled
+copies are not penalised. A valid interface that the experiment does not show still scores low, so one target's change says little.
+
 `python3 pool.py <reference>:<mode> …` pools the share over several models.
 
 ## Rules for a result others can trust
