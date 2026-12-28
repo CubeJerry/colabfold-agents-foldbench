@@ -45,6 +45,7 @@ def arguments(argv):
     pairs, path, rest = [], None, iter(argv)
     for a in rest:
         if a == "--subset" or a.startswith("--subset="):
+            if path is not None: sys.exit("--subset may be given only once")
             path = a[9:] if "=" in a else next(rest, "")
             if not path: sys.exit("--subset needs a file")
         elif a.startswith("-"): sys.exit(f"{a}: unknown option")
@@ -59,23 +60,30 @@ def arguments(argv):
 def same_targets(runs, wanted):
     """Stop unless the runs were asked for the same targets (run.py's run.json), or all for every target of --subset: a target
     one side was never asked to fold would count as one it failed. A target asked for and not scored still counts as failed."""
-    asked, runs = {}, list(dict.fromkeys(runs))      # (a run may stand on both sides, as in a check of the tool itself)
-    for run in runs:
+    asked = {}
+    for run in dict.fromkeys(runs):
+        path = os.path.join(run, "run.json")
         try:
-            with open(os.path.join(run, "run.json"), encoding="utf-8") as f: found = json.load(f).get("targets")
-        except FileNotFoundError: found = None
-        if found: asked[run] = set(found)
-    if len(asked) < len(runs): print(f"  {len(runs) - len(asked)} of {len(runs)} runs have no list of the targets they were asked for (run.json): not checked for those")
+            with open(path, encoding="utf-8") as f: meta = json.load(f)
+        except FileNotFoundError:
+            meta = None
+        found = meta.get("targets") if isinstance(meta, dict) else None
+        if not isinstance(found, list) or not found or not all(isinstance(t, str) and t.split() == [t] for t in found):
+            sys.exit(f"{path}: need a nonempty targets list to distinguish unrequested targets from failures. For a run made before run.py "
+                     "wrote it, add \"targets\": [...] with every target it was asked for, folded or not")
+        asked[run] = set(found)
     if wanted is not None:
         for run, have in asked.items():
             if wanted - have: sys.exit(f"{run} was not asked for {len(wanted - have)} of the subset's {len(wanted)} targets: {sorted(wanted - have)[:4]}")
     elif len(set(map(frozenset, asked.values()))) > 1:
         sys.exit("These runs were asked for different targets. Name the list to compare with --subset=<file>.\n"
                  + "\n".join(f"  {len(have)} targets: {run}" for run, have in asked.items()))
+    return wanted if wanted is not None else next(iter(asked.values()))
 
 
-def within(scores, wanted):
-    return scores if wanted is None else {k: v for k, v in scores.items() if k[0] in wanted}
+def selected(rows, wanted):
+    # Filter before looking at ranks, seeds or scores, including in old tables with extra rows.
+    return (r for r in rows if wanted is None or r["pdb_id"] in wanted)
 
 
 def checked_pairs(pairs, wanted=None):
@@ -87,23 +95,22 @@ def checked_pairs(pairs, wanted=None):
             sys.exit(f"{spec}: as many reference runs as mode runs")
         parsed.append((spec, a, b))
     same_lookup(run for _, a, b in parsed for run in a + b)
-    for _, a, b in parsed: same_targets(a + b, wanted)
-    return parsed
+    return [(spec, a, b, same_targets(a + b, wanted)) for spec, a, b in parsed]
 
 
-def top(run, listed=None):
+def top(run, listed=None, wanted=None):
     """(target, chain, chain) -> DockQ in the one sample the model ranks first of the target (ties: the lowest seed, then
     sample); an interface that sample has no score for is reported, never taken from another sample, and so is every
     interface of a target none of whose samples has a finite ranking score. Every interface the run lists is added to `listed`"""
     out, seen = {}, set()
     with open(os.path.join(run, "eval/run/prediction_reference.csv"), newline="") as fp:
-        best, unranked = top_samples(csv.DictReader(fp))
+        best, unranked = top_samples(selected(csv.DictReader(fp), wanted))
     if unranked: print(f"  {os.path.basename(os.path.normpath(run))}: {len(unranked)} targets without a finite ranking score, counted as unscored: {unranked[:4]}")
     for f in FILES:
         p = os.path.join(run, "eval/run/raw", f)
         if not os.path.exists(p): continue
         with open(p) as fp:
-            for r in csv.DictReader(fp):
+            for r in selected(csv.DictReader(fp), wanted):
                 k = (r["pdb_id"], r["interface_chain_id_1"], r["interface_chain_id_2"])
                 seen.add(k)
                 if k[0] not in best or sample_id(r) != best[k[0]]: continue
@@ -118,12 +125,24 @@ def top(run, listed=None):
     return out
 
 
-def paired_by_seed(a, b):
+def seed_ids(run, wanted):
+    with open(os.path.join(run, "eval/run/prediction_reference.csv")) as fp:
+        found = {integer_id(r, "seed") for r in selected(csv.DictReader(fp), wanted)}
+    if not found:
+        # A requested seed may have lost every selected prediction. Its
+        # missing scores still count if the folder identifies the seed.
+        with open(os.path.join(run, "run.json"), encoding="utf-8") as fp:
+            declared = json.load(fp).get("seeds")
+        if declared not in (None, "", "the input's"):
+            found = {integer_id({"pdb_id": run, "seed": s}, "seed") for s in str(declared).split(",")}
+    return found
+
+
+def paired_by_seed(a, b, wanted=None):
     """two lists of runs, the second in the order that puts each seed beside the same seed: a missing score's place in the
     union of interfaces depends on which runs are paired. Runs of other seeds stay as listed, and are named."""
     def seeds(run):
-        with open(os.path.join(run, "eval/run/prediction_reference.csv")) as fp:
-            return tuple(sorted({integer_id(r, "seed") for r in csv.DictReader(fp)}))
+        return tuple(sorted(seed_ids(run, wanted)))
     sa, sb = [seeds(r) for r in a], [seeds(r) for r in b]
     for runs, side in ((a, sa), (b, sb)):      # (its interfaces would count twice)
         if len(set().union(*side)) != sum(map(len, side)): sys.exit(f"a seed twice among {', '.join(runs)}")
@@ -135,16 +154,16 @@ def paired_by_seed(a, b):
 
 def main(pairs, wanted=None):
     rng, models = np.random.default_rng(0), []
-    for p, a, b in checked_pairs(pairs, wanted):
-        b = paired_by_seed(a, b)
+    for p, a, b, targets in checked_pairs(pairs, wanted):
+        b = paired_by_seed(a, b, targets)
         listed = [set() for _ in a]      # (each seed's interfaces, in either run)
-        A, B = ({k + (i,): v for i, r in enumerate(rs) for k, v in within(top(r, listed[i]), wanted).items()} for rs in (a, b))
+        A, B = ({k + (i,): v for i, r in enumerate(rs) for k, v in top(r, listed[i], targets).items()} for rs in (a, b))
         b = os.path.normpath(b[0])
         keys = sorted(A.keys() | B.keys())
         if not A.keys() & B.keys(): sys.exit(f"{p}: no interface scored in both")
         if len(keys) != len(A.keys() & B.keys()):         # (an unscored one is no acceptable one: dropping it would hide a loss)
             print(f"  {os.path.basename(b)}: {len(keys) - len(A.keys() & B.keys())} interfaces scored in one run only, counted as not acceptable in the other")
-        neither = {k + (i,) for i, ks in enumerate(listed) for k in ks if wanted is None or k[0] in wanted} - set(keys)
+        neither = {k + (i,) for i, ks in enumerate(listed) for k in ks} - set(keys)
         if neither: print(f"  {os.path.basename(b)}: {len(neither)} interfaces scored in neither run, left out: {sorted(neither)[:4]}")
         targets = sorted({k[0] for k in keys}); at = {t: i for i, t in enumerate(targets)}
         x = np.zeros((len(targets), 3))                       # interfaces, acceptable by default, acceptable in the mode

@@ -43,6 +43,7 @@ class CoverageTests(unittest.TestCase):
             a, b = (Path(path) / name for name in ("old", "new"))
             for root in (a, b):
                 (root / "eval").mkdir(parents=True)
+                (root / "run.json").write_text('{"targets":["a"]}')
             specs = [f"{a}:{a}", f"{b}:{b}"]
             self.assertEqual(len(pool.checked_pairs(specs)), 2)
             marker = b / "eval" / "lookup.txt"
@@ -106,6 +107,44 @@ class CoverageTests(unittest.TestCase):
                     tool(f"{twice}:{twice}")
             with self.assertRaisesRegex(SystemExit, "was not asked for 6"):
                 compare.compare(specs[0], set(names))
+
+            with self.assertRaisesRegex(SystemExit, "only once"):
+                pool.arguments(["--subset=a", "--subset=b", specs[0]])
+
+            # Extra rows in a retained score table must not affect either
+            # side's seeds, ranking, missing-interface report or denominator.
+            pred = root / "all/eval/run/prediction_reference.csv"
+            with pred.open("a") as f:
+                f.write("t8,2,0,0.7,A,B,0.9\n")
+                f.write("t8,2,0,0.8,A,B,0.9\n")
+            self.assertTrue(compare.compare(specs[0], wanted))
+            self.assertEqual(pool.main(specs, wanted), 0)
+            (root / "all/run.json").write_text(json.dumps({"targets": names[:4]}))
+            self.assertTrue(compare.compare(specs[0]))
+            self.assertEqual(pool.main(specs), 0)
+            self.assertTrue(compare.compare(f"{root / 'few'}:{root / 'all'}"))
+
+            # No selected predictions for a known seed is still a loss.
+            run(root / "empty", names, {n: "0.8" for n in names})
+            (root / "empty/run.json").write_text(json.dumps({"targets": names, "seeds": "2"}))
+            (root / "empty/eval/run/prediction_reference.csv").write_text("pdb_id,seed,sample,ranking_score\n")
+            self.assertEqual(pool.seed_ids(str(root / "empty"), wanted), {2})
+            run(root / "two", names, {n: "0.8" for n in names})
+            for file in (root / "two/eval/run").rglob("*.csv"):
+                file.write_text(file.read_text().replace(",1,0,", ",2,0,"))
+            paired = f"{root / 'few'},{root / 'two'}:{root / 'empty'},{root / 'few'}"
+            self.assertFalse(compare.compare(paired, wanted))
+            self.assertEqual(pool.main([paired], wanted), 1)
+
+            meta = root / "few/run.json"
+            for record in (None, {}, {"targets": []}, {"targets": "t0"}, {"targets": [None]}, {"targets": [" "]}):
+                if record is None: meta.unlink()
+                else: meta.write_text(json.dumps(record))
+                for scope in (wanted, None):
+                    with self.assertRaisesRegex(SystemExit, "targets list"):
+                        compare.compare(specs[0], scope)
+                    with self.assertRaisesRegex(SystemExit, "targets list"):
+                        pool.main(specs, scope)
 
 
 if __name__ == "__main__":

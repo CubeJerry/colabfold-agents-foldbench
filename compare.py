@@ -15,13 +15,15 @@ mode scored is left out. Both counts are printed.
 The two sides must have been asked for the same targets. To compare fewer, as after a run of subset-smoke.txt, name the list
 with --subset: both sides are held to it, and a target of the list without a score still counts against the mode.
 Exit status 0 when every model is within both limits."""
-import csv
 import os
 import sys
 
 import numpy as np
 
-import pool
+if __package__:
+    from . import pool
+else:
+    import pool
 
 DRAWS, CHUNK = 20000, 1000
 
@@ -32,27 +34,26 @@ def interval(rows, rng):
     return np.percentile(s[:, 1] / s[:, 0], (2.5, 97.5))
 
 
-def run_seeds(run):
-    with open(os.path.join(run, "eval/run/prediction_reference.csv")) as f:
-        found = {int(r["seed"]) for r in csv.DictReader(f)}
+def run_seeds(run, wanted):
+    found = pool.seed_ids(run, wanted)
     if len(found) != 1:      # (the top sample is the best of all seeds in a folder: two seeds there would count as one)
-        sys.exit(f"{run}: {len(found)} seeds scored, and a run folder here holds one")
+        sys.exit(f"{run}: {len(found)} seeds identified, and a run folder here holds one")
     return found
 
 
 def compare(spec, wanted=None):
-    return compare_pair(*pool.checked_pairs([spec], wanted)[0], wanted)
+    return compare_pair(*pool.checked_pairs([spec], wanted)[0])
 
 
-def compare_pair(spec, ref, mode, wanted=None):
-    seeds = [[run_seeds(r) for r in side] for side in (ref, mode)]
+def compare_pair(spec, ref, mode, wanted):
+    seeds = [[run_seeds(r, wanted) for r in side] for side in (ref, mode)]
     for side, runs in zip(seeds, (ref, mode)):
         if len(set().union(*side)) != sum(map(len, side)):
             sys.exit(f"{spec}: a seed twice among {', '.join(runs)}")
     if sorted(map(sorted, seeds[0])) != sorted(map(sorted, seeds[1])):
         sys.exit(f"{spec}: the two sides have different seeds, {[sorted(s) for s in seeds[0]]} and {[sorted(s) for s in seeds[1]]}")
     mode = [mode[seeds[1].index(s)] for s in seeds[0]]
-    A, B = ({k + (i,): v for i, run in enumerate(runs) for k, v in pool.within(pool.top(run), wanted).items()} for runs in (ref, mode))
+    A, B = ({k + (i,): v for i, run in enumerate(runs) for k, v in pool.top(run, wanted=wanted).items()} for runs in (ref, mode))
     both, judged = sorted(A.keys() & B.keys()), sorted(A)
     if not both:
         sys.exit(f"{spec}: no interface scored in both")
@@ -80,6 +81,6 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     try:
         specs, wanted = pool.arguments(sys.argv[1:])
-        sys.exit(0 if all([compare_pair(*args, wanted) for args in pool.checked_pairs(specs, wanted)]) else 1)
+        sys.exit(0 if all([compare_pair(*args) for args in pool.checked_pairs(specs, wanted)]) else 1)
     except (ValueError, OSError) as exc:
         sys.exit(str(exc))

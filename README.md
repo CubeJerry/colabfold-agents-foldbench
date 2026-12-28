@@ -88,6 +88,9 @@ notes, and always report the full command.
   program's checksum and the card.
 - A run that stops can be started again; it skips the targets already folded.
 - To try the setup first, use `--subset=subset-smoke.txt`, 30 of the 150 targets. Give `compare.py` the same `--subset` then: it holds both sides to that list, and stops when the two sides were asked for different targets.
+  For each side, use the original list of requested targets in `run.json` (`targets`). Both comparison tools require
+  that list, including on archived runs. A score table alone cannot identify a target that was requested and never folded.
+  Without `--subset`, each pair uses the common requested list for that model. Rows outside the selection are ignored.
 - The largest target has 2,455 tokens. If one does not fit your card, say so in your report: it counts as a failure.
 
 ## 4. Score
