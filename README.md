@@ -43,6 +43,10 @@ micromamba create -y -p fb/ost -f fb/src/environment.yml && micromamba install -
 
 ## 3. Fold
 
+First build the program you want to test, on the card itself: clone [colabfold-cuda](https://github.com/sokrypton/colabfold-cuda) with
+`--recursive`, check out your branch, and run `bash build.sh af3`. It makes `cf-af3`. WARP's exact commands are in the
+[challenge](https://github.com/sokrypton/colabfold-agents/blob/main/CHALLENGE.md#build-warp-for-the-accuracy-check).
+
 One run folder a seed. Everything after `--` goes to `cf-af3`.
 
 ```bash
