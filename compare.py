@@ -39,10 +39,10 @@ def run_seeds(run):
 
 
 def compare(spec):
-    ref, mode = (side.split(",") for side in spec.split(":"))
-    if len(ref) != len(mode):
-        sys.exit(f"{spec}: as many reference runs as mode runs")
-    pool.same_lookup(ref + mode)
+    return compare_pair(*pool.checked_pairs([spec])[0])
+
+
+def compare_pair(spec, ref, mode):
     seeds = [[run_seeds(r) for r in side] for side in (ref, mode)]
     for side, runs in zip(seeds, (ref, mode)):
         if len(set().union(*side)) != sum(map(len, side)):
@@ -77,6 +77,7 @@ if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         sys.exit(__doc__)
     try:
-        sys.exit(0 if all([compare(p) for p in sys.argv[1:]]) else 1)
+        pairs = pool.checked_pairs(sys.argv[1:])
+        sys.exit(0 if all([compare_pair(*args) for args in pairs]) else 1)
     except (ValueError, OSError) as exc:
         sys.exit(str(exc))

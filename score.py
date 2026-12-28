@@ -1,5 +1,5 @@
 """Score a run (run.py) with FoldBench's own evaluation: its evaluate.py, with one later correction of FoldBench's
-(foldbench_eval.py: each interface gets its own DockQ) (OpenStructure 2.8 and DockQ v2 on every sample against the ground truth) and task_score_summary.py (each target's top-ranked sample: success rate for an
+(foldbench_eval.py: each interface gets its own DockQ) (OpenStructure 2.8 and DockQ v2 on every sample against the ground truth) and task_score_summary.py (the highest-ranked available result, with success rate for an
 interface - DockQ >= 0.23, or ligand RMSD < 2 A with lDDT-PLI > 0.8 - and mean lDDT for a monomer).
 
     scorer/py/bin/python score.py --run=<dir>
@@ -10,9 +10,9 @@ clone> --truth=<ground truth dir> --ost=<the FoldBench conda env's bin>.
 Each sample is first given FoldBench's postprocessing (algorithms/Protenix/postprocess.py: occupancy 1, B-factor 0, an
 entity table of polymer and non-polymer), as every model on its leaderboard was. Writes <run>/eval/ (FoldBench's
 layout, the run as one algorithm), <run>/summary.csv, and <run>/coverage.csv: per task, how many of the subset's
-interfaces or chains have a score, and how many of the rest FoldBench cannot score even with the crystal as the
-prediction (its evaluate.py run on the crystal: <run>/eval-self/). FoldBench's summary drops an unscored one from the
-denominator; one a build fails to fold must count against it, one no prediction could be scored on must not. The
+interfaces or chains have a score in the target's top sample, and how many of the rest FoldBench cannot score
+even with the crystal as the prediction (its evaluate.py run on the crystal in <run>/eval-self/). FoldBench's
+summary can rank after dropping missing metrics. Coverage always ranks first, breaking ties by seed then sample. The
 crystal stands in as an AF3-family model would write it: its selenomethionines (MSE) as methionine (MET), the residue
 every such model writes there (AlphaFold 3's and Protenix's featurisers both convert it) - OpenStructure's ligand scorer
 fails on the mismatch (8ork), so no AF3-family prediction can be scored on such an interface.
@@ -28,7 +28,7 @@ import tempfile
 
 import biotite.structure.io.pdbx as pdbx
 
-from foldbench_eval import LOOKUP
+from foldbench_eval import LOOKUP, PENDING, top_rows, top_samples
 
 TASKS = ["interface_protein_protein", "interface_antibody_antigen", "interface_protein_ligand", "interface_protein_peptide",
          "interface_protein_dna", "interface_protein_rna", "monomer_protein", "monomer_dna", "monomer_rna"]
@@ -108,6 +108,11 @@ for pdb_id in targets:
             postprocess(src, dst)
         refs.append({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"], "ranking_score": r["ranking_score"],
                      "prediction_path": dst})
+# Missing markers identify old runs. A failed rescore must remain distinguishable
+# from an old run even if it stops between rewriting the ranking and the scores.
+lookup = os.path.join(ev, "lookup.txt")
+with open(lookup, "w") as f:
+    f.write(PENDING + "\n")
 with open(os.path.join(ev, NAME, "prediction_reference.csv"), "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=["pdb_id", "seed", "sample", "ranking_score", "prediction_path"])
     w.writeheader()
@@ -140,8 +145,6 @@ for task in TASKS:
         stale = os.path.join(ev, NAME, "raw", f"{task}_{suffix}.csv")
         if os.path.isfile(stale):
             os.remove(stale)
-if os.path.isfile(os.path.join(ev, "lookup.txt")):      # (written again only when the new tables are complete)
-    os.remove(os.path.join(ev, "lookup.txt"))
 env = {**os.environ, "PATH": ost + os.pathsep + os.environ.get("PATH", "")}
 py = os.path.join(ost, "python")
 r = subprocess.run([py, os.path.join(HERE, "foldbench_eval.py"), "--targets_dir", tdir, "--evaluation_dir", ev, "--algorithm_name", NAME,
@@ -150,8 +153,6 @@ r = subprocess.run([py, os.path.join(HERE, "foldbench_eval.py"), "--targets_dir"
 open(os.path.join(ev, "evaluate.log"), "w").write(r.stdout + r.stderr)
 if r.returncode:
     sys.exit(f"evaluate.py failed (exit {r.returncode}): see {ev}/evaluate.log")
-with open(os.path.join(ev, "lookup.txt"), "w") as f:
-    f.write(LOOKUP + "\n")
 
 # coverage: each task's interfaces (or chains) with a score at their top-ranked sample, of those the subset asks for
 def as_predicted(src, dst):
@@ -209,9 +210,17 @@ def finite(value):
         return False
 
 
-def scored_in(evdir, task):
-    """The (pdb_id, chain, chain) rows of a task that FoldBench's raw table scores in <evdir>."""
+def chosen(evdir):
+    with open(os.path.join(evdir, NAME, "prediction_reference.csv"), newline="") as f:
+        best, _ = top_samples(csv.DictReader(f))
+    return best
+
+
+def scored_in(evdir, task, best=None):
+    """The scored keys for the selected samples, or any sample for the upstream summary."""
     rows = raw_rows(raw_table(evdir, task))
+    if best is not None:
+        rows = top_rows(rows, best)
     if task == "interface_protein_ligand":
         # FoldBench writes lddt-pli. Both measurements must come from the same sample.
         return {key(x) for x in rows if finite(x.get("rmsd")) and finite(x.get("lddt-pli", x.get("lddt_pli")))}
@@ -220,12 +229,14 @@ def scored_in(evdir, task):
 
 
 want = {t: {key(x) for x in csv.DictReader(open(os.path.join(tdir, f"{t}.csv")))} for t in present}
-scored = {t: want[t] & scored_in(ev, t) for t in present}
+best = chosen(ev)
+scored = {t: want[t] & scored_in(ev, t, best) for t in present}
 
 # FoldBench cannot summarize an empty table. For DNA and RNA it also reads lDDT from OST before DockQ v2.
 summed = []
 for t in present:
-    if not scored[t]:
+    # FoldBench drops missing metrics before ranking. Keep its task list independent of coverage.
+    if not scored[t] and not (want[t] & scored_in(ev, t)):
         continue
     if t in DOCKQ_TASKS:
         ost_raw = os.path.join(ev, NAME, "raw", f"{t}_ost.csv")
@@ -271,6 +282,7 @@ if missing:
         w = csv.DictWriter(f, fieldnames=["pdb_id", "seed", "sample", "ranking_score", "prediction_path"])
         w.writeheader()
         w.writerows({"pdb_id": p, "seed": 0, "sample": 0, "ranking_score": 1, "prediction_path": stand_in(p)} for p in pdbs)
+    self_best = chosen(selfev)
     for t in missing:
         rows = [x for x in csv.DictReader(open(os.path.join(tdir, f"{t}.csv"))) if key(x) in missing[t]]
         with open(os.path.join(selfev, "targets", f"{t}.csv"), "w", newline="") as f:
@@ -292,7 +304,7 @@ if missing:
         if not os.path.isfile(path):
             sys.exit(f"self evaluate.py did not write {path}: see {selfev}/evaluate.log")
     for t in missing:
-        unscorable[t] = missing[t] - scored_in(selfev, t)
+        unscorable[t] = missing[t] - scored_in(selfev, t, self_best)
 
 cov = [{"task": t, "asked": len(want[t]), "scored": len(scored[t]), "unscorable": len(unscorable[t]),
         "unscorable_ids": " ".join(sorted({f"{k[0]}:{k[1]}-{k[2]}" for k in unscorable[t]}))} for t in present]
@@ -300,6 +312,11 @@ with open(os.path.join(run, "coverage.csv"), "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(cov[0]))
     w.writeheader()
     w.writerows(cov)
+with tempfile.TemporaryDirectory(dir=ev) as tmp:
+    done = os.path.join(tmp, "lookup.txt")
+    with open(done, "w") as f:
+        f.write(LOOKUP + "\n")
+    os.replace(done, lookup)
 print(summary_text)
 for c in cov:
     print(f"{c['task']:28s} scored {c['scored']} of {c['asked']}"
