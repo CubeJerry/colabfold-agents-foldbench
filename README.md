@@ -107,7 +107,13 @@ The interval resamples targets, with all seeds of a target kept together. For sc
 seeds 50 to 55 against the reference here, gives −0.0111 [−0.0241, +0.0005] and −0.25 [−2.26, +1.70]: close, and not within either
 limit.
 
-`python3 pool.py <reference>:<mode> …` pools the second measure over several models.
+**How to read the two.** For one model, the change in mean DockQ is the main result. The share is noisier, because a small shift in a
+borderline structure flips it, and its limit suits several models pooled. In the
+[preprint](https://www.biorxiv.org/content/10.64898/2026.11.29.770035v2)'s Table S5, the 8-bit OpenBind-0 package changed the share by
+−0.5 points [−2.5, +1.4], which would miss the share limit here. So report both numbers with their intervals. A miss on the share alone
+calls for more seeds, fixed in advance, or more models; it does not show that the build is worse.
+
+`python3 pool.py <reference>:<mode> …` pools the share over several models.
 
 ## Rules for a result others can trust
 
