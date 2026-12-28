@@ -52,6 +52,18 @@ for s in 50 51 52 53 54 55; do
 done
 ```
 
+**The flags differ between branches**, so copy the line for yours:
+
+| branch | card | 16-bit | 8-bit |
+|---|---|---|---|
+| [`faster`](https://github.com/sokrypton/colabfold-cuda/tree/faster) | H100, H200 | `-- --approx` | `-- --fp8 --approx` |
+| [`faster`](https://github.com/sokrypton/colabfold-cuda/tree/faster) | any other | `-- --no-fp8 --approx` | `-- --fp8 --approx` |
+| [WARP, `opus-55-opt-h100`](https://github.com/sokrypton/colabfold-cuda/tree/opus-55-opt-h100) | H100 | `-- --no-fp8 --approx=2` | `-- --approx=2` |
+
+The same flag can mean different things. Without `--fp8` or `--no-fp8`, `faster` runs in 16-bit on an H100, and WARP's branch in 8-bit.
+Token merging (`--toma`, on WARP's branch only) stays off unless it is what you are testing. Flags change, so check your branch's own
+notes, and always report the full command.
+
 - The settings are 10 recycles, 5 samples and 200 steps, the preprint's for OpenBind-0. For a model's own settings, use
   `--settings=--defaults`.
 - Environment variables reach the program too (WARP's `AF3_…` switches). `run.json` records them with the settings, the
