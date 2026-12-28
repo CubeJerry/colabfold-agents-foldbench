@@ -56,6 +56,49 @@ class CoverageTests(unittest.TestCase):
             (a / "eval" / "lookup.txt").write_text(fb.LOOKUP)
             self.assertEqual(len(pool.checked_pairs(specs)), 2)
 
+    def test_a_run_of_fewer_targets_needs_the_subset_named(self):
+        import contextlib, csv, io, json, tempfile
+        from pathlib import Path
+        if __package__:
+            from . import compare, pool
+        else:
+            import compare, pool
+
+        def run(root, targets, scores):
+            raw = root / "eval/run/raw"
+            raw.mkdir(parents=True)
+            (root / "run.json").write_text(json.dumps({"targets": targets}))
+            (root / "eval/lookup.txt").write_text(fb.LOOKUP)
+            rows = [dict(pdb_id=t, seed="1", sample="0", ranking_score="0.5", interface_chain_id_1="A", interface_chain_id_2="B",
+                         dockq_score=scores.get(t, "")) for t in targets]
+            for path in (root / "eval/run/prediction_reference.csv", raw / "interface_protein_protein_ost.csv"):
+                with open(path, "w", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=list(rows[0]))
+                    w.writeheader()
+                    w.writerows(rows)
+
+        with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
+            root = Path(path)
+            names = [f"t{i}" for i in range(10)]
+            run(root / "all", names, {n: "0.8" for n in names})
+            run(root / "few", names[:4], {n: "0.8" for n in names[:4]})
+            run(root / "lost", names[:4], {n: "0.8" for n in names[1:4]})
+            (root / "list").write_text("\n".join(names[:4]))
+            for tool in (compare.compare, lambda spec: pool.main([spec])):
+                with self.assertRaisesRegex(SystemExit, "different targets"):
+                    tool(f"{root / 'all'}:{root / 'few'}")
+            specs, wanted = pool.arguments([f"--subset={root / 'list'}", f"{root / 'all'}:{root / 'few'}"])
+            self.assertEqual(pool.arguments([specs[0], "--subset", str(root / "list")]), (specs, wanted))
+            self.assertTrue(compare.compare(specs[0], wanted))
+            self.assertEqual(pool.main(specs, wanted), 0)
+            self.assertIn("4 interface pairs", said.getvalue())
+            lost = f"{root / 'all'}:{root / 'lost'}"      # (asked for and not scored: still a failure)
+            self.assertFalse(compare.compare(lost, wanted))
+            self.assertEqual(pool.main([lost], wanted), 1)
+            self.assertIn("1 more the mode has no score for", said.getvalue())
+            with self.assertRaisesRegex(SystemExit, "was not asked for 6"):
+                compare.compare(specs[0], set(names))
+
 
 if __name__ == "__main__":
     unittest.main()

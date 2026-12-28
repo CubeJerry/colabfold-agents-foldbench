@@ -6,8 +6,10 @@ acceptable interfaces (top-ranked sample, DockQ >= 0.23) must have its whole 95%
 
 One pair of scored run folders (score.py's) per model; a model run at several seeds, one folder a seed, is
 <default>,<default>:<mode>,<mode>, its seeds' interfaces counted together and resampled with their target. The interval is a paired percentile bootstrap: 20,000 resamples
-of the targets within each model, both runs of a pair on the same targets, the models then pooled over interfaces."""
-import csv, math, os, sys
+of the targets within each model, both runs of a pair on the same targets, the models then pooled over interfaces.
+
+--subset=<file> (a list of targets, such as subset-smoke.txt) compares those targets alone, on both sides."""
+import csv, json, math, os, sys
 import numpy as np
 
 if __package__:
@@ -38,7 +40,45 @@ def same_lookup(runs):
         sys.exit("These runs used different interface lookups. Run score.py again on the older runs.\n" + groups)
 
 
-def checked_pairs(pairs):
+def arguments(argv):
+    """(pairs, targets): the command line's pairs, and the set of targets --subset names (None: all)"""
+    pairs, path, rest = [], None, iter(argv)
+    for a in rest:
+        if a == "--subset" or a.startswith("--subset="):
+            path = a[9:] if "=" in a else next(rest, "")
+            if not path: sys.exit("--subset needs a file")
+        elif a.startswith("-"): sys.exit(f"{a}: unknown option")
+        else: pairs.append(a)
+    if not pairs: sys.exit("no runs to compare")
+    if path is None: return pairs, None
+    with open(path) as f: wanted = set(f.read().split())
+    if not wanted: sys.exit(f"{path}: no targets in it")
+    return pairs, wanted
+
+
+def same_targets(runs, wanted):
+    """Stop unless the runs were asked for the same targets (run.py's run.json), or all for every target of --subset: a target
+    one side was never asked to fold would count as one it failed. A target asked for and not scored still counts as failed."""
+    asked = {}
+    for run in runs:
+        try:
+            with open(os.path.join(run, "run.json"), encoding="utf-8") as f: found = json.load(f).get("targets")
+        except FileNotFoundError: found = None
+        if found: asked[run] = set(found)
+    if len(asked) < len(runs): print(f"  {len(runs) - len(asked)} of {len(runs)} runs have no list of the targets they were asked for (run.json): not checked for those")
+    if wanted is not None:
+        for run, have in asked.items():
+            if wanted - have: sys.exit(f"{run} was not asked for {len(wanted - have)} of the subset's {len(wanted)} targets: {sorted(wanted - have)[:4]}")
+    elif len(set(map(frozenset, asked.values()))) > 1:
+        sys.exit("These runs were asked for different targets. Name the list to compare with --subset=<file>.\n"
+                 + "\n".join(f"  {len(have)} targets: {run}" for run, have in asked.items()))
+
+
+def within(scores, wanted):
+    return scores if wanted is None else {k: v for k, v in scores.items() if k[0] in wanted}
+
+
+def checked_pairs(pairs, wanted=None):
     """Check all models and seeds together before reading any of their scores."""
     parsed = []
     for spec in pairs:
@@ -47,6 +87,7 @@ def checked_pairs(pairs):
             sys.exit(f"{spec}: as many reference runs as mode runs")
         parsed.append((spec, a, b))
     same_lookup(run for _, a, b in parsed for run in a + b)
+    for _, a, b in parsed: same_targets(a + b, wanted)
     return parsed
 
 
@@ -90,18 +131,18 @@ def paired_by_seed(a, b):
     return b
 
 
-def main(pairs):
+def main(pairs, wanted=None):
     rng, models = np.random.default_rng(0), []
-    for p, a, b in checked_pairs(pairs):
+    for p, a, b in checked_pairs(pairs, wanted):
         b = paired_by_seed(a, b)
         listed = [set() for _ in a]      # (each seed's interfaces, in either run)
-        A, B = ({k + (i,): v for i, r in enumerate(rs) for k, v in top(r, listed[i]).items()} for rs in (a, b))
+        A, B = ({k + (i,): v for i, r in enumerate(rs) for k, v in within(top(r, listed[i]), wanted).items()} for rs in (a, b))
         b = os.path.normpath(b[0])
         keys = sorted(A.keys() | B.keys())
         if not A.keys() & B.keys(): sys.exit(f"{p}: no interface scored in both")
         if len(keys) != len(A.keys() & B.keys()):         # (an unscored one is no acceptable one: dropping it would hide a loss)
             print(f"  {os.path.basename(b)}: {len(keys) - len(A.keys() & B.keys())} interfaces scored in one run only, counted as not acceptable in the other")
-        neither = {k + (i,) for i, ks in enumerate(listed) for k in ks} - set(keys)
+        neither = {k + (i,) for i, ks in enumerate(listed) for k in ks if wanted is None or k[0] in wanted} - set(keys)
         if neither: print(f"  {os.path.basename(b)}: {len(neither)} interfaces scored in neither run, left out: {sorted(neither)[:4]}")
         targets = sorted({k[0] for k in keys}); at = {t: i for i, t in enumerate(targets)}
         x = np.zeros((len(targets), 3))                       # interfaces, acceptable by default, acceptable in the mode
@@ -121,6 +162,6 @@ def main(pairs):
 if __name__ == "__main__":
     if len(sys.argv) < 2: sys.exit(__doc__)
     try:
-        sys.exit(main(sys.argv[1:]))
-    except ValueError as exc:
+        sys.exit(main(*arguments(sys.argv[1:])))
+    except (ValueError, OSError) as exc:
         sys.exit(str(exc))
