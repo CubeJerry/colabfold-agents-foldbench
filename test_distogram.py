@@ -20,6 +20,8 @@ for i, line in enumerate(open(a["batch"])):
     p[..., 0] += d; p[..., 1] -= d
     if "--partial" in sys.argv and not i:
         continue
+    if "--nan" in sys.argv and i:
+        p[0, 0, 0] = np.nan
     np.save(line.split()[0].replace(".cif", "_distogram.npy"), p)
 if "--failed" in sys.argv:
     sys.exit(1)
@@ -34,6 +36,17 @@ class DistogramTests(unittest.TestCase):
         self.assertEqual(dg.distance(a, b), 1)
         with self.assertRaises(ValueError):
             dg.distance(a, np.zeros((3, 3, 3)))
+
+    def test_partial_last_slab(self):
+        a = np.zeros((65, 65, 2), np.float32); a[..., 0] = 1
+        b = a.copy(); b[-1, -1] = (0, 1)
+        self.assertEqual(dg.distance(a, b), 1 / (65 * 65))
+        b[-1, -1, 0] = np.inf
+        with self.assertRaisesRegex(ValueError, "rows 64 to 64"):
+            dg.distance(a, b)
+        for shape in [(0, 0, 2), (1, 1, 0), (2, 1, 2), (2, 2)]:
+            with self.assertRaises(ValueError):
+                dg.distance(np.zeros(shape), np.zeros(shape))
 
     def test_summary_leaves_out_identical_targets(self):
         m, lo, hi, n = dg.summary({"a": 2.0, "b": 4.0, "c": 0.0}, {"a": 1.0, "b": 2.0, "c": 1.0})
@@ -59,6 +72,7 @@ class DistogramTests(unittest.TestCase):
             os.chmod(exe, os.stat(exe).st_mode | stat.S_IXUSR)
             for flag, message in [("--partial", "Missing distograms for aaaa"),
                                   ("--failed", "exit 1, 2 of 2 distograms"),
+                                  ("--nan", "bbbb: nonfinite distance"),
                                   ("--seeds=3,4", "set --seed on distogram.py")]:
                 with self.subTest(flag=flag):
                     r = subprocess.run([sys.executable, dg.__file__, f"--data={d}", f"--ref={exe}",

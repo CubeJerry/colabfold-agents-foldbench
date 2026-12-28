@@ -54,9 +54,17 @@ def show(x):
 def distance(a, b):
     if a.shape != b.shape:
         raise ValueError(f"distograms of different shapes: {a.shape} and {b.shape}")
+    if a.ndim != 3 or a.shape[0] != a.shape[1] or min(a.shape) == 0:
+        raise ValueError(f"expected a nonempty square distogram, got {a.shape}")
     total = 0.0
-    for i in range(0, len(a), 64):              # (the maps stay on disk: a long target's is half a gigabyte)
-        total += np.abs(np.asarray(a[i:i + 64], np.float64) - np.asarray(b[i:i + 64], np.float64)).sum()
+    work = np.empty_like(a[:64], dtype=np.float64, subok=False, order="C")
+    for i in range(0, len(a), 64):
+        block = work[:len(a) - i]
+        np.subtract(a[i:i + 64], b[i:i + 64], dtype=np.float64, out=block)
+        np.abs(block, out=block)
+        total += block.sum()
+        if not math.isfinite(total):
+            raise ValueError(f"nonfinite distance in rows {i} to {i + len(block) - 1}")
     return float(0.5 * total / (a.size // a.shape[-1]))
 
 
@@ -120,7 +128,13 @@ def main(argv=None):
         ref, _ = run("reference", args.ref, args.seed)
         for name, command, seed in [("reference, other seed", args.ref, args.seed + 1)] + [(a, a, args.seed) for a in args.arm]:
             got, folder = run(name, command, seed)
-            names.append(name); rows.append({t: distance(got[t], ref[t]) for t in args.targets if t in got and t in ref})
+            distances = {}
+            for t in args.targets:
+                try:
+                    distances[t] = distance(got[t], ref[t])
+                except ValueError as exc:
+                    ap.error(f"{name}, {t}: {exc}")
+            names.append(name); rows.append(distances)
             del got
             shutil.rmtree(folder)               # (compared: only the reference's maps are kept)
     print(f"\n{'target':8} " + " ".join(f"{('seed' if i == 0 else 'arm ' + str(i)):>9}" for i in range(len(names))))
