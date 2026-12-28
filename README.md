@@ -146,8 +146,9 @@ copies are not penalised. A valid interface that the experiment does not show st
 python3 distogram.py --data=data --ref="/path/cf-af3 --no-fp8" --arm="/path/cf-af3 --fp8" --arm="/path/cf-af3 --fp8 --approx"
 ```
 
-The distogram is read off the trunk before diffusion starts, so a mode whose distograms are the same as the reference's lost its accuracy
-after the trunk: in diffusion, or in confidence and ranking. If they are much further off than those of a mode that passed (same model, same
+The distogram is read off the trunk before diffusion starts, so if a mode's distograms are the same as the reference's, look after the
+trunk first: at diffusion, then at confidence and ranking. (It reads the pair representation alone, so a change confined to the single
+representation does not show.) If they are much further off than those of a mode that passed (same model, same
 card), look in the trunk first, and undo its parts one at a time. The table also gives the distance between two seeds of the reference, as
 a scale. 19 targets, one sample, two diffusion steps; needs NumPy and about 12 GB of temporary space.
 

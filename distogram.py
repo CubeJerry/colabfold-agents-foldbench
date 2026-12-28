@@ -13,9 +13,12 @@ averaged over all token pairs: 0 = the same, 1 = nothing in common. The referenc
 is the model's own spread, the scale to read the arms against.
 
 Reading it, for a mode whose FoldBench score fell:
-  "same", or next to nothing       the trunk is cleared: look after it, at diffusion, then at confidence and ranking
+  "same", or next to nothing       look after the trunk first: at diffusion, then at confidence and ranking
   about as far as a mode of the same model on the same card that passed      the trunk is an unlikely cause
   much further than that           look in the trunk first; undo its parts one at a time and watch the distance
+Even equal maps do not clear the trunk for certain. The distogram reads the pair representation alone, both directions of a pair added:
+a change in the single representation does not show, nor one that cancels between i,j and j,i. To settle it, compare both saved
+embeddings of one affected target (--save-embeddings, a whole fold, one seed).
 It measures how much the trunk CHANGED, not how much worse it became. Modes that pass FoldBench can sit as far from the reference as
 another seed does, or further. So it says WHERE to look, never whether a change is acceptable: that is DockQ against experiment
 (score.py, compare.py).
