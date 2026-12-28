@@ -83,7 +83,7 @@ def main(argv=None):
     git_status = _sh(repo, "git", "status", "--porcelain", "--untracked-files=no")
     run_meta = {
         "model": args.model,
-        "binary": binary,
+        "binary": os.path.basename(binary),      # (names alone, no folders: people post this file)
         "binary_sha256": sha,
         "commit": _sh(repo, "git", "rev-parse", "HEAD"),
         "dirty": None if git_status is None else bool(git_status),
@@ -92,7 +92,7 @@ def main(argv=None):
         "settings": args.settings,
         "extra": extra,
         "env": {k: v for k, v in sorted(os.environ.items()) if k.startswith(("AF3_", "LF_"))},
-        "subset": os.path.abspath(args.subset),
+        "subset": os.path.basename(args.subset),
     }
     run_json = os.path.join(args.run, "run.json")
     with open(run_json + ".part", "w", encoding="utf-8") as f:
