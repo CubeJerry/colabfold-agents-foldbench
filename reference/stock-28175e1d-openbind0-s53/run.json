@@ -1,0 +1,14 @@
+{
+ "model": "openbind0",
+ "commit": "28175e1d780f023daffaee7b6ae2b880ef017560",
+ "gpu": "NVIDIA H100 80GB HBM3",
+ "seeds": "53",
+ "settings": "--recycles=10 --samples=5 --steps=200",
+ "extra": [],
+ "not_folded": [
+  "8eqg-assembly1",
+  "8ork-assembly1",
+  "8t9u-assembly1",
+  "8x5v-assembly1"
+ ]
+}

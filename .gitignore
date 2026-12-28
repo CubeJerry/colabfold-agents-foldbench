@@ -1,0 +1,5 @@
+data/
+runs/
+fb/
+__pycache__/
+*.tar.xz
