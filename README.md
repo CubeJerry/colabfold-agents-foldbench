@@ -143,6 +143,34 @@ copies are not penalised. A valid interface that the experiment does not show st
 
 `scorer/py/bin/python pool.py <reference>:<mode> …` pools the share over several models.
 
+**Different seeds on the two sides?** Add `--different-seeds`. Each interface is reduced to one mean per side, over that side's own
+seeds, before the targets are compared. For scale, stock against itself, seeds 44 to 49 against 50 to 55, gives +0.0023 [−0.0080,
++0.0141] on mean DockQ and −1.52 points [−3.28, 0.00] on the share: identical code can miss the share limit. The same seeds on both
+sides remain the more precise test.
+
+**Check small molecules too.** DockQ does not cover them:
+
+```bash
+scorer/py/bin/python ligands.py "${ref%,}:${mine%,}"
+```
+
+It takes the same pairs and options as `compare.py`. This is how we found that OpenBind-0 in 8-bit on `faster` places about nine points
+fewer ligands correctly than in 16-bit, in a mode that had passed on mean DockQ. The reference folders hold stock's ligand scores.
+
+## Quick checks: easy targets first
+
+[`groups.csv`](groups.csv) says how often stock gets each target right over the 12 reference seeds, for DockQ and for ligands
+separately: every seed (easy), some (medium), one (hard), none, or unscored. `groups.py` writes it from the reference scores.
+
+```bash
+python3 run.py … --subset=subset-quick.txt        # 17 easy targets, 90 to 592 tokens
+```
+
+Start there, or with one to three easy targets that reach the code you changed (many paths begin above 600 tokens, so pick by the
+`tokens` column). It shows quickly that a change breaks something. **It cannot show that a change is fine.** The ligand loss above left
+the success rate of the five quick ligand targets untouched, and showed only as a small drop in their mean lDDT-PLI. Over all 19 easy
+ligand targets success fell by 5 points, and over the 7 medium ones by 31. So follow with medium and hard targets, then the full list.
+
 ## If a mode misses: is it the trunk?
 
 ```

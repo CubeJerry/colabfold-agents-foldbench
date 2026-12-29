@@ -146,6 +146,49 @@ class CoverageTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "targets list"):
                         pool.main(specs, scope)
 
+    def test_different_seeds_and_ligands(self):
+        import contextlib, csv, io, json, tempfile
+        from pathlib import Path
+        if __package__:
+            from . import compare, ligands
+        else:
+            import compare, ligands
+
+        def table(path, rows):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+
+        def run(root, seed, dockq, rmsd):
+            base = dict(seed=str(seed), sample="0", ranking_score="0.5")
+            table(root / "eval/run/prediction_reference.csv", [dict(pdb_id=t, **base) for t in ("a", "b")])
+            table(root / "eval/run/raw/interface_protein_protein_ost.csv",
+                  [dict(pdb_id=t, **base, interface_chain_id_1="A", interface_chain_id_2="B", dockq_score=v) for t, v in zip("ab", dockq)])
+            table(root / "eval/run/raw/interface_protein_ligand_ost.csv",
+                  [dict(pdb_id=t, **base, native_chain_id_1="A", native_chain_id_2="B", ligand_id="(X)", rmsd=v, **{"lddt-pli": "0.9"}) for t, v in zip("ab", rmsd)])
+            (root / "run.json").write_text(json.dumps({"targets": ["a", "b"]}))
+            (root / "eval/lookup.txt").write_text(fb.LOOKUP)
+            return str(root)
+
+        with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
+            root = Path(path)
+            r1, r2 = run(root / "r1", 1, ("0.8", "0.2"), ("1", "1")), run(root / "r2", 2, ("0.6", "0.4"), ("1", "3"))
+            m = run(root / "m3", 3, ("0.7", ""), ("1", "3"))
+            with self.assertRaisesRegex(SystemExit, "different seeds"):
+                compare.compare(f"{r1}:{m}")
+            A = [compare.pool.top(r) for r in (r1, r2)]
+            B = [compare.pool.top(m)]
+            mean, share, both, judged, extra = compare.rows(A, B, lambda v: v >= 0.23, float, True)
+            self.assertEqual((both, judged, extra), (1, 2, 0))      # (the mode has no score for b)
+            self.assertAlmostEqual(mean[0][1], 0.0)                 # 0.7 against the mean of 0.8 and 0.6
+            self.assertEqual([x[1] for x in share], [0.0, -50.0])   # b: one of two seeds, against none
+            compare.compare(f"{r1},{r2}:{m}", different=True)
+            self.assertIn("reference 1 2; mode 3", said.getvalue())
+            ligands.compare_pair("x", [r1, r2], [m], {"a", "b"}, different=True)
+            self.assertIn("success 75.0% in the reference, 50.0% in the mode", said.getvalue())
+            specs, wanted, different = compare.options(["--different-seeds", "x:y"])
+            self.assertEqual((specs, wanted, different), (["x:y"], None, True))
+
 
 if __name__ == "__main__":
     unittest.main()

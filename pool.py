@@ -86,12 +86,12 @@ def selected(rows, wanted):
     return (r for r in rows if wanted is None or r["pdb_id"] in wanted)
 
 
-def checked_pairs(pairs, wanted=None):
+def checked_pairs(pairs, wanted=None, same_count=True):
     """Check all models and seeds together before reading any of their scores."""
     parsed = []
     for spec in pairs:
         a, b = (side.split(",") for side in spec.split(":"))
-        if len(a) != len(b):
+        if same_count and len(a) != len(b):
             sys.exit(f"{spec}: as many reference runs as mode runs")
         parsed.append((spec, a, b))
     same_lookup(run for _, a, b in parsed for run in a + b)
