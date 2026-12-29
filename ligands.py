@@ -40,7 +40,11 @@ def top(run, wanted=None):
             if r["pdb_id"] not in best or sample_id(r) != best[r["pdb_id"]]: continue
             try: v = float(r["rmsd"]), float(r["lddt-pli"])
             except ValueError: continue
-            if all(map(math.isfinite, v)): out[r["pdb_id"], r["native_chain_id_1"], r["native_chain_id_2"], r["ligand_id"]] = v
+            if not all(map(math.isfinite, v)): continue
+            k = (r["pdb_id"], r["native_chain_id_1"], r["native_chain_id_2"], r["ligand_id"])
+            if k in out and out[k] != v:
+                raise ValueError(f"{run}: conflicting ligand scores for {k} in top sample {best[k[0]]}")
+            out[k] = v
     return out
 
 
