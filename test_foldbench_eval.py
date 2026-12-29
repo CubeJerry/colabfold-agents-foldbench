@@ -93,6 +93,13 @@ class CoverageTests(unittest.TestCase):
             self.assertTrue(compare.compare(specs[0], wanted))
             self.assertEqual(pool.main(specs, wanted), 0)
             self.assertIn("4 interface pairs", said.getvalue())
+
+            a, b, other = root / "all", root / "few", root / "lost"
+            self.assertEqual(pool.main([f"{a}:{a}", f"{b}:{b}"], wanted), 0)
+            for repeat in (specs[0], f"{b}/.:{other}", f"{other}:{b}/"):
+                with self.assertRaisesRegex(SystemExit, "more than one pooled pair"):
+                    pool.main([specs[0], repeat], wanted)
+
             lost = f"{root / 'all'}:{root / 'lost'}"      # (asked for and not scored: still a failure)
             self.assertFalse(compare.compare(lost, wanted))
             self.assertEqual(pool.main([lost], wanted), 1)
