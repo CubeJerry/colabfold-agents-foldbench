@@ -108,6 +108,10 @@ def fold(command, args, seed, folder):
         if missing:
             print("Missing distograms for " + ", ".join(missing), file=sys.stderr)
         sys.exit(1)
+    again = sum("accumulators overflowed" in line for line in r.stdout.splitlines())
+    if again:
+        print(f"WARNING: {again} of {len(args.targets)} folds went out of range and were run again with wider sums "
+              f"(slower, and not the arithmetic you asked for): {shlex.join(cmd)}", file=sys.stderr)
     return out
 
 

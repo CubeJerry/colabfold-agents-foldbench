@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 import weakref
@@ -157,6 +158,23 @@ class DistogramTests(unittest.TestCase):
                             with self.assertRaises(SystemExit):
                                 dg.main([f"--data={d}", "--ref=cf-af3", f"--arm=cf-af3 {flag}",
                                          "--targets=aaaa,bbbb"])
+
+
+class RetryWarning(unittest.TestCase):
+    def test_a_fold_run_again_is_reported(self):
+        for text, want in (("warning: seed 1: half-precision accumulators overflowed; running this seed again\n" * 2, "WARNING: 2 of 2"), ("fine\n", "")):
+            with tempfile.TemporaryDirectory() as d:
+                def fake_run(cmd, **kw):
+                    for t in ("aaaa", "bbbb"):
+                        np.save(os.path.join(d, f"{t}_distogram.npy"), np.zeros((2, 2, 64), np.float32))
+                    return subprocess.CompletedProcess(cmd, 0, stdout=text)
+                err = io.StringIO()
+                dg.args = types.SimpleNamespace(targets=["aaaa", "bbbb"], data=d, model="openbind0", settings="")
+                with mock.patch.object(dg.subprocess, "run", side_effect=fake_run), contextlib.redirect_stderr(err):
+                    dg.close_maps(dg.fold("/bin/true", dg.args, 1, d))
+                self.assertIn(want, err.getvalue())
+                if not want:
+                    self.assertEqual(err.getvalue(), "")
 
 
 if __name__ == "__main__":
