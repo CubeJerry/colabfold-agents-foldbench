@@ -171,6 +171,38 @@ class ScoreSafetyTests(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, f"seeds={bad!r} unexpectedly succeeded")
                 self.assertNotIn("Traceback", r.stderr)
 
+    def test_single_sample_raw_json_float_and_bool_seeds(self):
+        valid = [
+            ('{"targets": ["T1"], "seeds": 9007199254740993.0}', "9007199254740993"),
+            ('{"targets": ["T1"], "seeds": [9007199254740993.0]}', "9007199254740993"),
+            ('{"targets": ["T1"], "seeds": "9007199254740993.0"}', "9007199254740993"),
+            ('{"targets": ["T1"], "seeds": ["9007199254740993.0"]}', "9007199254740993"),
+        ]
+        for raw_json, expected in valid:
+            with self.subTest(raw_json=raw_json), tempfile.TemporaryDirectory() as td:
+                run, cmd, env = self._setup_fixture(Path(td), seeds="0")
+                (run / "run.json").write_text(raw_json, encoding="utf-8")
+                r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, f"raw_json={raw_json}: {r.stdout}\n{r.stderr}")
+                with (run / "eval" / "run" / "prediction_reference.csv").open() as f:
+                    rows = list(csv.DictReader(f))
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["seed"], expected)
+
+        invalid = [
+            '{"targets": ["T1"], "seeds": 1.0000000000000001}',
+            '{"targets": ["T1"], "seeds": [1.0000000000000001]}',
+            '{"targets": ["T1"], "seeds": [true]}',
+            '{"targets": ["T1"], "seeds": [false]}',
+        ]
+        for raw_json in invalid:
+            with self.subTest(raw_json=raw_json), tempfile.TemporaryDirectory() as td:
+                run, cmd, env = self._setup_fixture(Path(td), seeds="0")
+                (run / "run.json").write_text(raw_json, encoding="utf-8")
+                r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0, f"raw_json={raw_json} unexpectedly succeeded")
+                self.assertNotIn("Traceback", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

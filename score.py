@@ -107,7 +107,7 @@ if os.path.exists(status_path):
 # A resumed run can name a different file on every invocation. Use the
 # recorded union for both the prediction table and the requested tasks.
 with open(os.path.join(run, "run.json"), encoding="utf-8") as f:
-    meta = json.load(f)
+    meta = json.load(f, parse_float=str)
 if "targets" in meta:
     subset = set(meta["targets"])
 else:  # older runs stored only a filename
