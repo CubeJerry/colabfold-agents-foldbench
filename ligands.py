@@ -47,13 +47,12 @@ def top(run, wanted=None):
 def compare_pair(spec, ref, mode, wanted, different=False):
     mode = compare.match(spec, ref, mode, wanted, different)
     A, B = ([top(run, wanted) for run in runs] for runs in (ref, mode))
-    pli, share, both, judged, extra = compare.rows(A, B, success, lambda v: v[1], different)
+    pli, share, both, judged, extra, missing, rates = compare.rows(A, B, success, lambda v: v[1], different)
     if not both:
         sys.exit(f"{spec}: no ligand scored in both")
-    rate = lambda side: 100 * sum(success(v) for d in side for v in d.values()) / sum(map(len, side))
     print(f"{os.path.basename(os.path.normpath(mode[0]))}: {len(ref)} seeds{f' against {len(mode)}' if different else ''}, {len(share)} targets; "
-          f"success {rate(A):.1f}% in the reference, {rate(B):.1f}% in the mode"
-          + (f"; {judged - both} ligands the mode has no score for" if judged != both else "") + (f"; {extra} only the mode scored, left out" if extra else ""))
+          f"success {rates[0]:.1f}% in the reference, {rates[1]:.1f}% in the mode"
+          + compare.absent(both, judged, extra, missing, "correct"))
     for name, x, form in (("success", share, "+.1f"), ("lDDT-PLI", pli, "+.4f")):
         lo, hi = compare.interval(x, np.random.default_rng(0))
         print(f"  {name:9s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {hi:{form}}]" + ("  a loss" if hi < 0 else ""))

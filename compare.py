@@ -45,6 +45,9 @@ def run_seeds(run, wanted):
     return found
 
 
+FEW = 40      # targets, below which an interval says little about the limits
+
+
 def compare(spec, wanted=None, different=False):
     return compare_pair(*pool.checked_pairs([spec], wanted, not different)[0], different=different)
 
@@ -70,34 +73,46 @@ def match(spec, ref, mode, wanted, different):
 
 
 def rows(A, B, hit, value, different):
-    """(mean rows, share rows), one row a target: how many, and the sum of the changes. A, B: one {key: score} a run"""
+    """(mean rows, share rows, interfaces in both, judged, only in the mode, missing, rates). The rows are one a target: how many, and
+    the sum of the changes. missing: scores absent from some of the mode's seeds, for interfaces its other seeds have. rates: the share
+    of hits on each side in percent, over the same interfaces as the share rows, so that their difference is the change.
+    A, B: one {key: score} a run"""
     if different:
         a, b = ({k: [d[k] for d in side if k in d] for k in set().union(*side)} for side in (A, B))
         both, judged = sorted(a.keys() & b.keys()), sorted(a)
         change = {k: np.mean([value(v) for v in b[k]]) - np.mean([value(v) for v in a[k]]) for k in both}
-        flips = {k: sum(map(hit, b.get(k, ()))) / len(B) - np.mean([hit(v) for v in a[k]]) for k in judged}
+        hits = {k: (np.mean([hit(v) for v in a[k]]), sum(map(hit, b.get(k, ()))) / len(B)) for k in judged}
+        missing = sum(len(B) - len(b[k]) for k in both)
     else:
         a, b = ({k + (i,): v for i, d in enumerate(side) for k, v in d.items()} for side in (A, B))
         both, judged = sorted(a.keys() & b.keys()), sorted(a)
         change = {k: value(b[k]) - value(a[k]) for k in both}
-        flips = {k: int(k in b and hit(b[k])) - int(hit(a[k])) for k in judged}
+        hits = {k: (int(hit(a[k])), int(k in b and hit(b[k]))) for k in judged}
+        missing = 0      # (each seed is an entry of its own here, counted among those the mode has no score for)
     at = {t: i for i, t in enumerate(sorted({k[0] for k in judged}))}
     mean, share = np.zeros((len(at), 2)), np.zeros((len(at), 2))
     for k in both: mean[at[k[0]]] += (1, change[k])
-    for k in judged: share[at[k[0]]] += (1, 100.0 * flips[k])
-    return mean, share, len(both), len(judged), len(b.keys() - a.keys())
+    for k in judged: share[at[k[0]]] += (1, 100.0 * (hits[k][1] - hits[k][0]))
+    rates = [100.0 * sum(h[i] for h in hits.values()) / max(len(hits), 1) for i in (0, 1)]
+    return mean, share, len(both), len(judged), len(b.keys() - a.keys()), missing, rates
+
+
+def absent(both, judged, extra, missing, what):
+    """what to say of the scores that are not there"""
+    return ((f", {judged - both} more the mode has no score for" if judged != both else "")
+            + (f"; {missing} single-seed scores missing from the mode, counted as not {what}" if missing else "")
+            + (f"; {extra} only the mode scored, left out" if extra else ""))
 
 
 def compare_pair(spec, ref, mode, wanted, different=False):
     mode = match(spec, ref, mode, wanted, different)
     A, B = ([pool.top(run, wanted=wanted) for run in runs] for runs in (ref, mode))
-    dockq, share, both, judged, extra = rows(A, B, lambda v: v >= pool.CUT, float, different)
+    dockq, share, both, judged, extra, missing, _ = rows(A, B, lambda v: v >= pool.CUT, float, different)
     if not both:
         sys.exit(f"{spec}: no interface scored in both")
     unit = "interfaces, each the mean of its seeds" if different else "interface pairs"
     print(f"{os.path.basename(os.path.normpath(mode[0]))}: {len(ref)} seeds{f' against {len(mode)}' if different else ''}, {len(share)} targets, {both} {unit}"
-          + (f", {judged - both} more the mode has no score for" if judged != both else "")
-          + (f"; {extra} only the mode scored, left out" if extra else ""))
+          + absent(both, judged, extra, missing, "acceptable"))
     ok = True
     for name, x, limit, form in (("mean DockQ", dockq, -0.02, "+.4f"), ("share acceptable", share, -2.0, "+.2f")):
         lo, hi = interval(x, np.random.default_rng(0))
@@ -105,6 +120,8 @@ def compare_pair(spec, ref, mode, wanted, different=False):
         ok &= bool(good)
         print(f"  {name:17s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {hi:{form}}]  "
               f"{'within' if good else 'NOT within'} the limit of {limit:g}")
+    if len(share) < FEW:
+        print(f"  Only {len(share)} targets: a look for breakage. The limits are meant for the full list, and a sound build can miss them here.")
     return ok
 
 

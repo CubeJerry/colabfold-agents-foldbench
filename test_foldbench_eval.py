@@ -178,8 +178,11 @@ class CoverageTests(unittest.TestCase):
                 compare.compare(f"{r1}:{m}")
             A = [compare.pool.top(r) for r in (r1, r2)]
             B = [compare.pool.top(m)]
-            mean, share, both, judged, extra = compare.rows(A, B, lambda v: v >= 0.23, float, True)
-            self.assertEqual((both, judged, extra), (1, 2, 0))      # (the mode has no score for b)
+            mean, share, both, judged, extra, missing, rates = compare.rows(A, B, lambda v: v >= 0.23, float, True)
+            self.assertEqual((both, judged, extra, missing), (1, 2, 0, 0))      # (the mode has no score for b)
+            self.assertEqual(rates, [75.0, 50.0])
+            out = compare.rows([{"a": 0.8}, {"a": 0.8}], [{"a": 0.8}, {}], lambda v: v >= 0.23, float, True)      # one seed of the mode lacks it
+            self.assertEqual((out[2], out[3], out[5], out[6]), (1, 1, 1, [100.0, 50.0]))
             self.assertAlmostEqual(mean[0][1], 0.0)                 # 0.7 against the mean of 0.8 and 0.6
             self.assertEqual([x[1] for x in share], [0.0, -50.0])   # b: one of two seeds, against none
             compare.compare(f"{r1},{r2}:{m}", different=True)
