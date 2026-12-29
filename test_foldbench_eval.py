@@ -146,6 +146,28 @@ class CoverageTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "targets list"):
                         pool.main(specs, scope)
 
+    def test_conflicting_ligand_scores(self):
+        import tempfile
+        from pathlib import Path
+        if __package__:
+            from . import ligands
+        else:
+            import ligands
+
+        with tempfile.TemporaryDirectory() as root:
+            run = Path(root) / "eval/run"
+            (run / "raw").mkdir(parents=True)
+            (run / "prediction_reference.csv").write_text("pdb_id,seed,sample,ranking_score\na,1,0,1\na,1,1,0\n")
+            raw = run / "raw/interface_protein_ligand_ost.csv"
+            rows = ("pdb_id,native_chain_id_1,native_chain_id_2,ligand_id,seed,sample,rmsd,lddt-pli\n"
+                    "a,A,B,X,1,0,1,0.9\na,A,B,X,1,0,1.0,.9\na,A,B,X,1,1,3,.9\n")
+            raw.write_text(rows)
+            self.assertEqual(ligands.top(root), {("a", "A", "B", "X"): (1., .9)})
+            for scores in ("3,.9", "1,.7"):
+                raw.write_text(rows + f"a,A,B,X,1,0,{scores}\n")
+                with self.assertRaisesRegex(ValueError, "conflicting ligand scores"):
+                    ligands.top(root)
+
     def test_different_seeds_and_ligands(self):
         import contextlib, csv, io, json, tempfile
         from pathlib import Path
