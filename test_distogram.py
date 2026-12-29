@@ -1,10 +1,14 @@
 """distogram.py on made-up arrays and a made-up program: no GPU."""
+import contextlib
+import io
 import os
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+import weakref
 
 import numpy as np
 
@@ -80,6 +84,79 @@ class DistogramTests(unittest.TestCase):
                     self.assertNotEqual(r.returncode, 0)
                     self.assertIn(message, r.stderr)
                     self.assertNotIn("distance to the reference", r.stdout)
+
+    def test_mmaps_closed_before_cleanup(self):
+        """Every memmap loaded inside a temp folder must be closed before rmtree / TemporaryDirectory.__exit__
+        (prevents NFS silly-rename OSError: Directory not empty and Windows PermissionError)."""
+        opened = []  # list of (path, memmap)
+        real_load = np.load
+        real_rmtree = dg.shutil.rmtree
+        real_td = dg.tempfile.TemporaryDirectory
+
+        def tracked_load(path, *args, **kwargs):
+            arr = real_load(path, *args, **kwargs)
+            mm = getattr(arr, "_mmap", None)
+            if mm is not None:
+                opened.append((os.path.abspath(str(path)), weakref.ref(mm)))
+            return arr
+
+        def assert_no_open_under(root_dir):
+            root_abs = os.path.abspath(str(root_dir))
+            still_open = []
+            for p, w in opened:
+                mm = w()
+                if mm is not None and not mm.closed and os.path.commonpath([root_abs, p]) == root_abs:
+                    still_open.append(p)
+            self.assertEqual(still_open, [], f"open memmaps remain under {root_abs} during cleanup")
+
+        def checked_rmtree(path, *args, **kwargs):
+            assert_no_open_under(path)
+            return real_rmtree(path, *args, **kwargs)
+
+        class CheckedTemporaryDirectory(real_td):
+            def __exit__(self, exc, value, tb):
+                assert_no_open_under(self.name)
+                return super().__exit__(exc, value, tb)
+
+        def fake_run(cmd, cwd=None, stdout=None, stderr=None, text=None):
+            a = dict(x[2:].split("=", 1) for x in cmd[1:] if x.startswith("--") and "=" in x)
+            with open(a["batch"]) as f:
+                lines = list(f)
+            for i, line in enumerate(lines):
+                p = np.full((4, 4, 2), 0.5, dtype=np.float32)
+                d = (0.1 if "--fp8" in cmd else 0.0) + 0.01 * (int(a["seed"]) - 1)
+                p[..., 0] += d; p[..., 1] -= d
+                if "--partial" in cmd and not i:
+                    continue
+                if "--nan" in cmd and i:
+                    p[0, 0, 0] = np.nan
+                np.save(line.split()[0].replace(".cif", "_distogram.npy"), p)
+            rc = 1 if "--failed" in cmd else 0
+            return subprocess.CompletedProcess(cmd, rc, stdout="")
+
+        with tempfile.TemporaryDirectory() as d:
+            csv_path = os.path.join(d, "out.csv")
+            with mock.patch.object(dg.np, "load", side_effect=tracked_load), \
+                 mock.patch.object(dg.shutil, "rmtree", side_effect=checked_rmtree), \
+                 mock.patch.object(dg.tempfile, "TemporaryDirectory", CheckedTemporaryDirectory), \
+                 mock.patch.object(dg.subprocess, "run", side_effect=fake_run):
+                # 1. Normal completion: both per-arm rmtree and final TemporaryDirectory.__exit__
+                opened.clear()
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    dg.main([f"--data={d}", "--ref=cf-af3 --no-fp8", "--arm=cf-af3 --fp8",
+                             "--targets=aaaa,bbbb", f"--csv={csv_path}"])
+                self.assertIn("distance to the reference", buf.getvalue())
+                self.assertTrue(os.path.isfile(csv_path))
+                # 2. Failure paths: --nan (ap.error during distance) and --partial (sys.exit in fold)
+                for flag in ("--nan", "--partial"):
+                    with self.subTest(flag=flag):
+                        opened.clear()
+                        with contextlib.redirect_stdout(io.StringIO()), \
+                             contextlib.redirect_stderr(io.StringIO()):
+                            with self.assertRaises(SystemExit):
+                                dg.main([f"--data={d}", "--ref=cf-af3", f"--arm=cf-af3 {flag}",
+                                         "--targets=aaaa,bbbb"])
 
 
 if __name__ == "__main__":

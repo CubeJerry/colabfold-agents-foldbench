@@ -78,6 +78,14 @@ def summary(values, base):
     return math.exp(m), math.exp(m - s), math.exp(m + s), len(q)
 
 
+def close_maps(maps):
+    for a in maps.values():
+        mm = getattr(a, "_mmap", None)
+        if mm is not None:
+            mm.close()
+    maps.clear()
+
+
 def fold(command, args, seed, folder):
     binary, *flags = shlex.split(command)
     binary = os.path.abspath(os.path.expanduser(binary))
@@ -95,7 +103,8 @@ def fold(command, args, seed, folder):
             out[t] = np.load(p, mmap_mode="r")
     if r.returncode or len(out) < len(args.targets):
         missing = [t for t in args.targets if t not in out]
-        print(f"exit {r.returncode}, {len(out)} of {len(args.targets)} distograms: {shlex.join(cmd)}\n" + r.stdout[-1500:], file=sys.stderr)
+        close_maps(out)
+        print(f"exit {r.returncode}, {len(args.targets) - len(missing)} of {len(args.targets)} distograms: {shlex.join(cmd)}\n" + r.stdout[-1500:], file=sys.stderr)
         if missing:
             print("Missing distograms for " + ", ".join(missing), file=sys.stderr)
         sys.exit(1)
@@ -125,18 +134,24 @@ def main(argv=None):
             d = tempfile.mkdtemp(dir=tmp)
             print(f"folding: {name}", flush=True)
             return fold(command, args, seed, d), d
-        ref, _ = run("reference", args.ref, args.seed)
-        for name, command, seed in [("reference, other seed", args.ref, args.seed + 1)] + [(a, a, args.seed) for a in args.arm]:
-            got, folder = run(name, command, seed)
-            distances = {}
-            for t in args.targets:
+        ref = {}
+        try:
+            ref, _ = run("reference", args.ref, args.seed)
+            for name, command, seed in [("reference, other seed", args.ref, args.seed + 1)] + [(a, a, args.seed) for a in args.arm]:
+                got, folder = run(name, command, seed)
                 try:
-                    distances[t] = distance(got[t], ref[t])
-                except ValueError as exc:
-                    ap.error(f"{name}, {t}: {exc}")
-            names.append(name); rows.append(distances)
-            del got
-            shutil.rmtree(folder)               # (compared: only the reference's maps are kept)
+                    distances = {}
+                    for t in args.targets:
+                        try:
+                            distances[t] = distance(got[t], ref[t])
+                        except ValueError as exc:
+                            ap.error(f"{name}, {t}: {exc}")
+                    names.append(name); rows.append(distances)
+                finally:
+                    close_maps(got)
+                shutil.rmtree(folder)               # (compared: only the reference's maps are kept)
+        finally:
+            close_maps(ref)
     print(f"\n{'target':8} " + " ".join(f"{('seed' if i == 0 else 'arm ' + str(i)):>9}" for i in range(len(names))))
     for t in args.targets:
         print(f"{t:8} " + " ".join(f"{show(r[t]):>9}" if t in r else f"{'-':>9}" for r in rows))
