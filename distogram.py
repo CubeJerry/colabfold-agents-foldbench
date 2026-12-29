@@ -97,10 +97,14 @@ def fold(command, args, seed, folder):
     cmd = [binary, f"--model={args.model}", f"--batch={jobs}", *shlex.split(args.settings), f"--seed={seed}", "--save-distogram", *flags]
     r = subprocess.run(cmd, cwd=os.path.dirname(binary), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out = {}
-    for t in args.targets:
-        p = os.path.join(folder, f"{t}_distogram.npy")
-        if os.path.isfile(p):
-            out[t] = np.load(p, mmap_mode="r")
+    try:
+        for t in args.targets:
+            p = os.path.join(folder, f"{t}_distogram.npy")
+            if os.path.isfile(p):
+                out[t] = np.load(p, mmap_mode="r")
+    except BaseException:
+        close_maps(out)
+        raise
     if r.returncode or len(out) < len(args.targets):
         missing = [t for t in args.targets if t not in out]
         close_maps(out)

@@ -131,7 +131,12 @@ class DistogramTests(unittest.TestCase):
                     continue
                 if "--nan" in cmd and i:
                     p[0, 0, 0] = np.nan
-                np.save(line.split()[0].replace(".cif", "_distogram.npy"), p)
+                path = line.split()[0].replace(".cif", "_distogram.npy")
+                if "--corrupt" in cmd and i:
+                    with open(path, "wb") as f:
+                        f.write(b"invalid")
+                else:
+                    np.save(path, p)
             rc = 1 if "--failed" in cmd else 0
             return subprocess.CompletedProcess(cmd, rc, stdout="")
 
@@ -149,13 +154,13 @@ class DistogramTests(unittest.TestCase):
                              "--targets=aaaa,bbbb", f"--csv={csv_path}"])
                 self.assertIn("distance to the reference", buf.getvalue())
                 self.assertTrue(os.path.isfile(csv_path))
-                # 2. Failure paths: --nan (ap.error during distance) and --partial (sys.exit in fold)
-                for flag in ("--nan", "--partial"):
+                # 2. Failure during comparison, missing output, or a bad file after the first map opened.
+                for flag, error in (("--nan", SystemExit), ("--partial", SystemExit), ("--corrupt", ValueError)):
                     with self.subTest(flag=flag):
                         opened.clear()
                         with contextlib.redirect_stdout(io.StringIO()), \
                              contextlib.redirect_stderr(io.StringIO()):
-                            with self.assertRaises(SystemExit):
+                            with self.assertRaises(error):
                                 dg.main([f"--data={d}", "--ref=cf-af3", f"--arm=cf-af3 {flag}",
                                          "--targets=aaaa,bbbb"])
 
