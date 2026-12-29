@@ -154,7 +154,15 @@ def paired_by_seed(a, b, wanted=None):
 
 def main(pairs, wanted=None):
     rng, models = np.random.default_rng(0), []
-    for p, a, b, targets in checked_pairs(pairs, wanted):
+    parsed = checked_pairs(pairs, wanted)
+    # Pairs are resampled independently. A run may stand on both sides of one pair.
+    seen = set()
+    for _, a, b, _ in parsed:
+        runs = {os.path.realpath(r) for r in a + b}
+        if overlap := seen & runs:
+            sys.exit(f"{min(overlap)}: run appears in more than one pooled pair")
+        seen.update(runs)
+    for p, a, b, targets in parsed:
         b = paired_by_seed(a, b, targets)
         listed = [set() for _ in a]      # (each seed's interfaces, in either run)
         A, B = ({k + (i,): v for i, r in enumerate(rs) for k, v in top(r, listed[i], targets).items()} for rs in (a, b))
