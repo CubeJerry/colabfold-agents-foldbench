@@ -153,6 +153,29 @@ class CoverageTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "targets list"):
                         pool.main(specs, scope)
 
+    def test_declared_seeds_and_selected_predictions(self):
+        import json, tempfile
+        from pathlib import Path
+        if __package__:
+            from . import compare, pool
+        else:
+            import compare, pool
+
+        with tempfile.TemporaryDirectory() as run:
+            folder = Path(run) / "eval/run"
+            folder.mkdir(parents=True)
+            (folder / "prediction_reference.csv").write_text("pdb_id,seed\na,41\nb,42\n")
+            meta = Path(run) / "run.json"
+            for seeds in ("the input's", [41]):
+                meta.write_text(json.dumps({"seeds": seeds}))
+                self.assertEqual(pool.seed_ids(run, {"a"}), {41})
+            meta.write_text(json.dumps({"seeds": "41"}))
+            with self.assertRaisesRegex(SystemExit, "run.json"):
+                pool.seed_ids(run, {"b"})
+            meta.write_text(json.dumps({"seeds": "41,42"}))
+            with self.assertRaisesRegex(SystemExit, "2 seeds identified"):
+                compare.run_seeds(run, {"a"})
+
     def test_conflicting_ligand_scores(self):
         import tempfile
         from pathlib import Path

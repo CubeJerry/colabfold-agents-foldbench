@@ -128,14 +128,16 @@ def top(run, listed=None, wanted=None):
 def seed_ids(run, wanted):
     with open(os.path.join(run, "eval/run/prediction_reference.csv")) as fp:
         found = {integer_id(r, "seed") for r in selected(csv.DictReader(fp), wanted)}
-    if not found:
-        # A requested seed may have lost every selected prediction. Its
-        # missing scores still count if the folder identifies the seed.
-        with open(os.path.join(run, "run.json"), encoding="utf-8") as fp:
-            declared = json.load(fp).get("seeds")
-        if declared not in (None, "", "the input's"):
-            found = {integer_id({"pdb_id": run, "seed": s}, "seed") for s in str(declared).split(",")}
-    return found
+    with open(os.path.join(run, "run.json"), encoding="utf-8") as fp:
+        declared = json.load(fp).get("seeds")
+    if declared in (None, "", "the input's"):
+        return found
+    # A seed can lose every selected prediction. It still belongs to the run.
+    ids = declared if isinstance(declared, list) else str(declared).split(",")
+    requested = {integer_id({"pdb_id": run, "seed": s}, "seed") for s in ids}
+    if unexpected := found - requested:
+        sys.exit(f"{run}: prediction seeds {sorted(unexpected)} absent from run.json seeds {sorted(requested)}")
+    return requested
 
 
 def paired_by_seed(a, b, wanted=None):
