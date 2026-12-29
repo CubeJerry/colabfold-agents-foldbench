@@ -12,7 +12,9 @@ hit when every ligand scored is placed correctly (RMSD below 2 A and lDDT-PLI ab
   unscored  no seed has a score
 
 subset-quick.txt is a first look, not a verdict: the shortest easy targets of each kind.
-subset-long.txt is for code that starts at 769 tokens, such as sparse attention: every easy or medium target of 769 to 2,048."""
+subset-long.txt is for code that starts at 769 tokens, such as sparse attention: every easy or medium target of 769 to 2,048.
+
+Tokens are the model's own count (model_tokens in manifest.csv: a modified residue is one token an atom)."""
 import csv
 import glob
 import json
@@ -46,24 +48,24 @@ def main():
             kind = [k for k in about[t]["tasks"].replace(";", " ").replace("|", " ").split() if k in kinds]
             if not kind: continue
             v = seeds.get(t, [])
-            out.append(dict(score=score, target=t, kind=" ".join(k.replace("interface_", "") for k in kind), tokens=int(about[t]["tokens"]),
+            out.append(dict(score=score, target=t, kind=" ".join(k.replace("interface_", "") for k in kind), tokens=int(about[t]["model_tokens"]),
                             seeds=len(v), hits=sum(map(all, v)), interfaces=max(map(len, v), default=0),
                             interface_hits=sum(map(sum, v)), interface_scores=sum(map(len, v)), group=group(sum(map(all, v)), len(v))))
     with open(os.path.join(HERE, "groups.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, list(out[0]), lineterminator="\n"); w.writeheader(); w.writerows(out)
     quick = []
     for kind in sorted({r["kind"] for r in out}):
-        easy = sorted((r for r in out if r["kind"] == kind and r["group"] == "easy" and r["seeds"] == len(runs)), key=lambda r: r["tokens"])
+        easy = sorted((r for r in out if r["kind"] == kind and r["group"] == "easy" and r["seeds"] == len(runs)), key=lambda r: int(about[r["target"]]["tokens"]))
         quick += [r["target"] for r in easy[:5 if kind == "protein_ligand" else 2]]
     quick = sorted(set(quick), key=lambda t: int(about[t]["tokens"]))
     with open(os.path.join(HERE, "subset-quick.txt"), "w") as f: f.write("\n".join(quick) + "\n")
-    long = sorted({r["target"] for r in out if r["group"] in ("easy", "medium") and 769 <= r["tokens"] <= 2048}, key=lambda t: int(about[t]["tokens"]))
+    long = sorted({r["target"] for r in out if r["group"] in ("easy", "medium") and 769 <= r["tokens"] <= 2048}, key=lambda t: int(about[t]["model_tokens"]))
     with open(os.path.join(HERE, "subset-long.txt"), "w") as f: f.write("\n".join(long) + "\n")
     for score in ("dockq", "ligand"):
         n = [r["group"] for r in out if r["score"] == score]
         print(score, len(n), {g: n.count(g) for g in ("easy", "medium", "hard", "none", "unscored")})
-    print("quick:", ", ".join(f"{t.split('-')[0]} ({about[t]['tokens']})" for t in quick))
-    print("long:", ", ".join(f"{t.split('-')[0]} ({about[t]['tokens']})" for t in long))
+    print("quick:", ", ".join(f"{t.split('-')[0]} ({about[t]['model_tokens']})" for t in quick))
+    print("long:", ", ".join(f"{t.split('-')[0]} ({about[t]['model_tokens']})" for t in long))
 
 
 if __name__ == "__main__":

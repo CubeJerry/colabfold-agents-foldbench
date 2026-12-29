@@ -73,7 +73,8 @@ def upper_ids(cif):
 
 def describe(job):
     """Token and chain counts: a residue or nucleotide a token, a ligand's every heavy atom one (AF3's tokenisation;
-    the atom count from the CCD)."""
+    the atom count from the CCD). A modified residue is counted as one here, and the models give it one token an atom:
+    model_tokens in manifest.csv is what the featuriser makes of the job (the 150 drawn targets)."""
     d = {"protein_chains": 0, "rna_chains": 0, "dna_chains": 0, "ligand_copies": 0, "residues": 0,
          "longest_chain": 0, "ligand_atoms": 0, "modified": 0}
     for entry in job["sequences"]:

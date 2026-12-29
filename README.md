@@ -91,7 +91,8 @@ notes, and always report the full command.
   For each side, use the original list of requested targets in `run.json` (`targets`). Both comparison tools require
   that list, including on archived runs. A score table alone cannot identify a target that was requested and never folded.
   Without `--subset`, each pair uses the common requested list for that model. Rows outside the selection are ignored.
-- The largest target has 2,455 tokens. If one does not fit your card, say so in your report: it counts as a failure.
+- The largest target has 2,455 tokens. `model_tokens` in `manifest.csv` is what the models really see: they split a modified residue into
+  atoms, so 26 of the 150 are longer than `tokens` says (7uyn 972, not 564). If one does not fit your card, say so in your report: it counts as a failure.
 
 ## 4. Score
 
@@ -163,12 +164,12 @@ fewer ligands correctly than in 16-bit, in a mode that had passed on mean DockQ.
 separately: every seed (easy), some (medium), one (hard), none, or unscored. `groups.py` writes it from the reference scores.
 
 ```bash
-python3 run.py … --subset=subset-quick.txt        # 17 easy targets, 90 to 592 tokens
-python3 run.py … --subset=subset-long.txt         # 12 easy and medium targets, 812 to 1,838 tokens
+python3 run.py … --subset=subset-quick.txt        # 17 easy targets, 91 to 592 tokens
+python3 run.py … --subset=subset-long.txt         # 14 easy and medium targets, 775 to 1,838 tokens
 ```
 
 Start there, or with one to three easy targets that reach the code you changed. Many paths begin above 600 tokens, and sparse attention
-at 769: use the long list for those, or pick by the `tokens` column. Only two of its targets have ligands, both easy, so it says little
+at 769: use the long list for those, or pick by the `tokens` column of `groups.csv`. Only two of its targets have ligands, both easy, so it says little
 about those. It shows quickly that a change breaks something. **It cannot show that a change is fine.** The ligand loss above left
 the success rate of the five quick ligand targets untouched, and showed only as a small drop in their mean lDDT-PLI. Over all 19 easy
 ligand targets success fell by 5 points, and over the 7 medium ones by 31. So follow with medium and hard targets, then the full list.
@@ -218,7 +219,7 @@ folding these four earns nothing and costs nothing.
 ## How the inputs were made
 
 You do not need this to use them. `prepare.py` builds each job from its crystal structure with AlphaFold 3's own reader; `subset.py`
-draws 150 of FoldBench's 1,522 targets, evenly over seven tasks and over size (72 to 2,455 tokens, median 401); `msa.py` searched the
+draws 150 of FoldBench's 1,522 targets, evenly over seven tasks and over size (72 to 2,455 tokens, median 401, a modified residue counted as one); `msa.py` searched the
 ColabFold server once, on December 19, 2026. There are no templates, because a search today would find the targets themselves.
 DNA and RNA chains have no alignment.
 

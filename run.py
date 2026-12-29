@@ -101,7 +101,7 @@ def main(argv=None):
     if not targets:
         sys.exit(f"{args.subset}: no targets in it")
     with open(os.path.join(args.data, "manifest.csv"), newline="") as f:
-        tokens = {r["pdb_id"]: int(r["tokens"]) for r in csv.DictReader(f)}
+        tokens = {r["pdb_id"]: int(r.get("model_tokens") or r["tokens"]) for r in csv.DictReader(f)}
     missing = set(targets) - tokens.keys()
     if missing:
         sys.exit(f"{args.subset}: targets absent from manifest.csv: {sorted(missing)[:4]}")
