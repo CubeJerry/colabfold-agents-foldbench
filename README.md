@@ -190,6 +190,17 @@ It measures how much the trunk changed, not how much worse it became. OpenBind-0
 reference (0.037) than another seed does (0.024), and that mode's attention passed FoldBench. Whether a change is acceptable is decided by
 DockQ alone (steps 4 and 5).
 
+## Any change to an 8-bit diffusion module: bond lengths too
+
+```
+python3 bonds.py runs/base runs/arm        # run folders of run.py, or .tgz files of them
+```
+
+DockQ does not see bond lengths. WARP found an 8-bit store that doubled the spread of the backbone C-N bond with DockQ level, and 8-bit
+diffusion on the `faster` branch does the same for Boltz-2: SD 0.012 Å in 16-bit, 0.029 Å with `--fp8 --approx=2` (H100, long targets). So report the
+C-N line of both arms beside the DockQ interval, from folds of the same targets, seeds and settings. It reads folds you already have. There is no
+agreed limit yet.
+
 ## Rules for a result others can trust
 
 1. **Write down the build, the flags and the seeds before you fold.** Then look once, after all of them are scored.

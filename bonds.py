@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Backbone bond lengths of predicted structures: a check DockQ does not make.
+
+    python3 bonds.py runs/base runs/arm [runs/more.tgz ...] [--csv=out.csv]
+
+Each argument is a run folder of run.py (or a .tgz of one, or any folder of .cif files). For the three backbone bonds it prints the mean
+length, its standard deviation (SD) and how many are off by more than 0.15 A. Broken bonds are counted but left out of the mean and the SD,
+so that one bad loop does not hide a small change of all the others. Every sample in the folder counts, except a copy that repeats the bytes
+of another file of the same target (the best sample written a second time).
+
+Compare folds of the same targets, seeds and settings only. Low-precision arithmetic in the diffusion module can widen the SD while mean
+DockQ stays level: rounding in the last, low-noise steps moves atoms by a few hundredths of an angstrom.
+"""
+import csv
+import hashlib
+import math
+import os
+import sys
+import tarfile
+
+IDEAL = {"C-N": 1.329, "N-CA": 1.458, "CA-C": 1.525}      # Engh and Huber
+LIMIT = 0.15
+
+
+def atoms(text):
+    """{(chain, residue number, N/CA/C): xyz} of an mmCIF's polymer residues, the first model's."""
+    lines, out, i = text.splitlines(), {}, 0
+    while i < len(lines):
+        if lines[i].strip() != "loop_" or i + 1 >= len(lines) or not lines[i + 1].strip().startswith("_atom_site."):
+            i += 1
+            continue
+        i += 1
+        names = []
+        while i < len(lines) and lines[i].strip().startswith("_atom_site."):
+            names.append(lines[i].strip()[11:])
+            i += 1
+        c = {k: names.index(k) for k in ("label_atom_id", "label_asym_id", "label_seq_id", "Cartn_x", "Cartn_y", "Cartn_z")}
+        while i < len(lines) and lines[i].startswith(("ATOM", "HETATM")):
+            f = lines[i].split()
+            i += 1
+            if len(f) != len(names) or f[c["label_atom_id"]] not in ("N", "CA", "C") or f[c["label_seq_id"]] in (".", "?"):
+                continue
+            key = f[c["label_asym_id"]], int(f[c["label_seq_id"]]), f[c["label_atom_id"]]
+            out.setdefault(key, tuple(float(f[c[k]]) for k in ("Cartn_x", "Cartn_y", "Cartn_z")))
+        break
+    return out
+
+
+def bonds(at):
+    for (chain, res, name), x in at.items():
+        for kind, start, end, step in (("C-N", "C", "N", 1), ("N-CA", "N", "CA", 0), ("CA-C", "CA", "C", 0)):
+            y = at.get((chain, res + step, end)) if name == start else None
+            if y is not None:
+                yield kind, math.dist(x, y)
+
+
+def files(path):
+    if os.path.isdir(path):
+        for d, _, names in sorted(os.walk(path)):
+            for n in sorted(names):
+                if n.endswith(".cif"):
+                    with open(os.path.join(d, n), "rb") as f:
+                        yield d, f.read()
+    else:
+        with tarfile.open(path, "r|*") as t:
+            for m in t:
+                if m.isfile() and m.name.endswith(".cif"):
+                    yield os.path.dirname(m.name), t.extractfile(m).read()
+
+
+def measure(path):
+    total = {k: [0, 0.0, 0.0, 0] for k in IDEAL}      # kept, sum, sum of squares, broken
+    seen, count = set(), 0
+    for where, data in files(path):
+        key = where, hashlib.sha256(data).digest()
+        if key in seen:
+            continue
+        seen.add(key)
+        count += 1
+        for kind, d in bonds(atoms(data.decode("utf-8", "replace"))):
+            v, e = total[kind], d - IDEAL[kind]
+            if abs(e) > LIMIT:
+                v[3] += 1
+            else:
+                v[0] += 1
+                v[1] += e
+                v[2] += e * e
+    rows = []
+    for kind, (n, s, q, broken) in total.items():
+        if n:
+            mean = s / n
+            rows.append(dict(run=os.path.basename(path.rstrip("/")), structures=count, bond=kind, bonds=n + broken,
+                             mean=IDEAL[kind] + mean, sd=math.sqrt(max(0.0, q / n - mean * mean)), broken=broken / (n + broken)))
+    return rows
+
+
+def main(argv):
+    paths = [a for a in argv if not a.startswith("--")]
+    out = next((a[6:] for a in argv if a.startswith("--csv=")), None)
+    if not paths or any(a.startswith("--") and not a.startswith("--csv=") for a in argv):
+        sys.exit(__doc__)
+    rows = []
+    print(f"{'run':32s} {'files':>6s} {'bond':5s} {'bonds':>8s} {'mean A':>8s} {'SD A':>8s} {'off by >0.15 A':>15s}")
+    for p in paths:
+        got = measure(p)
+        if not got:
+            sys.exit(f"{p}: no predicted backbone found")
+        for r in got:
+            print(f"{r['run'][:32]:32s} {r['structures']:6d} {r['bond']:5s} {r['bonds']:8d} {r['mean']:8.4f} {r['sd']:8.4f} {100 * r['broken']:14.3f}%", flush=True)
+        rows += got
+    if out:
+        with open(out, "w", newline="") as f:
+            w = csv.DictWriter(f, rows[0])
+            w.writeheader()
+            w.writerows(rows)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
