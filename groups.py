@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""How hard each target is for stock, from the reference scores: writes groups.csv and subset-quick.txt. python3 groups.py
+"""How hard each target is for stock, from the reference scores: writes groups.csv, subset-quick.txt and
+subset-long.txt. python3 groups.py
 
 For DockQ a seed is a hit when the top-ranked sample reaches 0.23 on every interface scored for the target. For ligands it is a
 hit when every ligand scored is placed correctly (RMSD below 2 A and lDDT-PLI above 0.8). The two are kept apart.
@@ -10,7 +11,8 @@ hit when every ligand scored is placed correctly (RMSD below 2 A and lDDT-PLI ab
   none    no hit on any seed: a target stock gets right one time in ten still shows no hit in 12 seeds 28% of the time
   unscored  no seed has a score
 
-subset-quick.txt is a first look, not a verdict: the shortest easy targets of each kind."""
+subset-quick.txt is a first look, not a verdict: the shortest easy targets of each kind.
+subset-long.txt is for code that starts at 769 tokens, such as sparse attention: every easy or medium target of 769 to 2,048."""
 import csv
 import glob
 import json
@@ -55,10 +57,13 @@ def main():
         quick += [r["target"] for r in easy[:5 if kind == "protein_ligand" else 2]]
     quick = sorted(set(quick), key=lambda t: int(about[t]["tokens"]))
     with open(os.path.join(HERE, "subset-quick.txt"), "w") as f: f.write("\n".join(quick) + "\n")
+    long = sorted({r["target"] for r in out if r["group"] in ("easy", "medium") and 769 <= r["tokens"] <= 2048}, key=lambda t: int(about[t]["tokens"]))
+    with open(os.path.join(HERE, "subset-long.txt"), "w") as f: f.write("\n".join(long) + "\n")
     for score in ("dockq", "ligand"):
         n = [r["group"] for r in out if r["score"] == score]
         print(score, len(n), {g: n.count(g) for g in ("easy", "medium", "hard", "none", "unscored")})
     print("quick:", ", ".join(f"{t.split('-')[0]} ({about[t]['tokens']})" for t in quick))
+    print("long:", ", ".join(f"{t.split('-')[0]} ({about[t]['tokens']})" for t in long))
 
 
 if __name__ == "__main__":

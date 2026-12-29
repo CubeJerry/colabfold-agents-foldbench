@@ -164,10 +164,12 @@ separately: every seed (easy), some (medium), one (hard), none, or unscored. `gr
 
 ```bash
 python3 run.py … --subset=subset-quick.txt        # 17 easy targets, 90 to 592 tokens
+python3 run.py … --subset=subset-long.txt         # 12 easy and medium targets, 812 to 1,838 tokens
 ```
 
-Start there, or with one to three easy targets that reach the code you changed (many paths begin above 600 tokens, so pick by the
-`tokens` column). It shows quickly that a change breaks something. **It cannot show that a change is fine.** The ligand loss above left
+Start there, or with one to three easy targets that reach the code you changed. Many paths begin above 600 tokens, and sparse attention
+at 769: use the long list for those, or pick by the `tokens` column. Only two of its targets have ligands, both easy, so it says little
+about those. It shows quickly that a change breaks something. **It cannot show that a change is fine.** The ligand loss above left
 the success rate of the five quick ligand targets untouched, and showed only as a small drop in their mean lDDT-PLI. Over all 19 easy
 ligand targets success fell by 5 points, and over the 7 medium ones by 31. So follow with medium and hard targets, then the full list.
 
