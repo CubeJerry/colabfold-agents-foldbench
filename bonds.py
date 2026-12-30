@@ -15,6 +15,7 @@ import csv
 import hashlib
 import math
 import os
+import posixpath
 import sys
 import tarfile
 
@@ -35,10 +36,21 @@ def atoms(text):
             names.append(lines[i].strip()[11:])
             i += 1
         c = {k: names.index(k) for k in ("label_atom_id", "label_asym_id", "label_seq_id", "Cartn_x", "Cartn_y", "Cartn_z")}
+        model_col = names.index("pdbx_PDB_model_num") if "pdbx_PDB_model_num" in names else None
+        first_model = None
         while i < len(lines) and lines[i].startswith(("ATOM", "HETATM")):
             f = lines[i].split()
             i += 1
-            if len(f) != len(names) or f[c["label_atom_id"]] not in ("N", "CA", "C") or f[c["label_seq_id"]] in (".", "?"):
+            if len(f) != len(names):
+                continue
+            if model_col is not None:
+                model = f[model_col].strip("'\"")
+                if model not in ("", ".", "?"):
+                    if first_model is None:
+                        first_model = model
+                    elif model != first_model:
+                        continue
+            if f[c["label_atom_id"]] not in ("N", "CA", "C") or f[c["label_seq_id"]] in (".", "?"):
                 continue
             key = f[c["label_asym_id"]], int(f[c["label_seq_id"]]), f[c["label_atom_id"]]
             out.setdefault(key, tuple(float(f[c[k]]) for k in ("Cartn_x", "Cartn_y", "Cartn_z")))
@@ -54,18 +66,30 @@ def bonds(at):
                 yield kind, math.dist(x, y)
 
 
+def _is_eval_cif(name):
+    parts = [p for p in posixpath.normpath(name.replace("\\", "/")).split("/") if p not in ("", ".")]
+    dirs = parts[:-1]
+    return any(pair in (("eval", "post"), ("eval-self", "crystal")) for pair in zip(dirs, dirs[1:]))
+
+
 def files(path):
     if os.path.isdir(path):
-        for d, _, names in sorted(os.walk(path)):
+        pred = os.path.join(path, "pred")
+        root = pred if os.path.isdir(pred) else path
+        for d, _, names in sorted(os.walk(root)):
             for n in sorted(names):
                 if n.endswith(".cif"):
+                    rel = os.path.relpath(os.path.join(d, n), root)
+                    if _is_eval_cif(rel):
+                        continue
                     with open(os.path.join(d, n), "rb") as f:
                         yield d, f.read()
     else:
         with tarfile.open(path, "r|*") as t:
             for m in t:
-                if m.isfile() and m.name.endswith(".cif"):
-                    yield os.path.dirname(m.name), t.extractfile(m).read()
+                if m.isfile() and m.name.endswith(".cif") and not _is_eval_cif(m.name):
+                    with t.extractfile(m) as f:
+                        yield os.path.dirname(m.name), f.read()
 
 
 def measure(path):
@@ -79,7 +103,7 @@ def measure(path):
         count += 1
         for kind, d in bonds(atoms(data.decode("utf-8", "replace"))):
             v, e = total[kind], d - IDEAL[kind]
-            if abs(e) > LIMIT:
+            if not math.isfinite(d) or abs(e) > LIMIT:
                 v[3] += 1
             else:
                 v[0] += 1
@@ -87,10 +111,18 @@ def measure(path):
                 v[2] += e * e
     rows = []
     for kind, (n, s, q, broken) in total.items():
+        if not (n or broken):
+            continue
         if n:
             mean = s / n
-            rows.append(dict(run=os.path.basename(path.rstrip("/")), structures=count, bond=kind, bonds=n + broken,
-                             mean=IDEAL[kind] + mean, sd=math.sqrt(max(0.0, q / n - mean * mean)), broken=broken / (n + broken)))
+            var = q / n - mean * mean
+            mean_len = IDEAL[kind] + mean
+            sd = math.sqrt(0.0 if var < 0.0 else var)
+        else:
+            mean_len = math.nan
+            sd = math.nan
+        rows.append(dict(run=os.path.basename(path.rstrip("/")), structures=count, bond=kind, bonds=n + broken,
+                         mean=mean_len, sd=sd, broken=broken / (n + broken)))
     return rows
 
 
