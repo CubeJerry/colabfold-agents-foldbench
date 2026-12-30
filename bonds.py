@@ -5,8 +5,8 @@
 
 Each argument is a run folder of run.py (or a .tgz of one, or any folder of .cif files). For the three backbone bonds it prints the mean
 length, its standard deviation (SD) and how many are off by more than 0.15 A. Broken bonds are counted but left out of the mean and the SD,
-so that one bad loop does not hide a small change of all the others. Every sample in the folder counts, except a copy that repeats the bytes
-of another file of the same target (the best sample written a second time).
+so that one bad loop does not hide a small change of all the others. Count a named sample once, including when cf-af3 also writes
+the winning sample under the target name. Skip score.py's evaluation copies in eval/post.
 
 Compare folds of the same targets, seeds and settings only. Low-precision arithmetic in the diffusion module can widen the SD while mean
 DockQ stays level: rounding in the last, low-noise steps moves atoms by a few hundredths of an angstrom.
@@ -16,6 +16,7 @@ import hashlib
 import math
 import os
 import posixpath
+import re
 import sys
 import tarfile
 
@@ -69,7 +70,7 @@ def bonds(at):
 def _is_eval_cif(name):
     parts = [p for p in posixpath.normpath(name.replace("\\", "/")).split("/") if p not in ("", ".")]
     dirs = parts[:-1]
-    return any(pair in (("eval", "post"), ("eval-self", "crystal")) for pair in zip(dirs, dirs[1:]))
+    return any(pair in (("eval", "post"), ("eval-self", "post"), ("eval-self", "crystal")) for pair in zip(dirs, dirs[1:]))
 
 
 def files(path):
@@ -92,14 +93,41 @@ def files(path):
                         yield os.path.dirname(m.name), f.read()
 
 
-def measure(path):
-    total = {k: [0, 0.0, 0.0, 0] for k in IDEAL}      # kept, sum, sum of squares, broken
-    seen, count = set(), 0
+# cpp/structure.h writes the output stem into both fields when rendering a
+# winner again. Restrict normalization to that header and match the entire
+# remaining file within one folder. Keep two equal samples with different IDs.
+CF_HEADER = re.compile(rb"data_([^\r\n]+)\r?\n#\r?\n_entry\.id '\1'\r?\n#\r?\n")
+SAMPLE = re.compile(rb"(?:_seed[0-9]+)?_sample[0-9]+$")
+
+
+def unique_structures(path):
+    seen, sampled = set(), set()
     for where, data in files(path):
-        key = where, hashlib.sha256(data).digest()
+        header = CF_HEADER.match(data)
+        name = header[1] if header else None
+        body = memoryview(data)[header.end():] if header else data
+        key = where, name, hashlib.sha256(body).digest()
         if key in seen:
             continue
         seen.add(key)
+        if name is not None:
+            target = where, SAMPLE.sub(b"", name), key[2]
+            if target == key:
+                if target in sampled:
+                    continue
+            elif target not in sampled:
+                sampled.add(target)
+                if target in seen:
+                    # The winner arrived first. It already accounts for one
+                    # sample. Count any further matching samples as usual.
+                    continue
+        yield data
+
+
+def measure(path):
+    total = {k: [0, 0.0, 0.0, 0] for k in IDEAL}      # kept, sum, sum of squares, broken
+    count = 0
+    for data in unique_structures(path):
         count += 1
         for kind, d in bonds(atoms(data.decode("utf-8", "replace"))):
             v, e = total[kind], d - IDEAL[kind]

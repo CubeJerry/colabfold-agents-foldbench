@@ -42,6 +42,39 @@ class Bonds(unittest.TestCase):
             again = {r["bond"]: r for r in bonds.measure(os.path.join(d, "run.tgz"))}
             self.assertEqual({k: v for k, v in again["C-N"].items() if k != "run"}, {k: v for k, v in rows["C-N"].items() if k != "run"})
 
+    def test_rendered_winner_and_evaluation_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = os.path.join(d, "run")
+            paths = []
+
+            def write(folder, stem, gap):
+                p = os.path.join(run, folder, stem + ".cif")
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w") as f:
+                    f.write("data_" + stem + "\n#\n_entry.id '" + stem + "'\n#\n")
+                    f.write(cif(gap).split("\n", 1)[1])
+                paths.append(p)
+
+            # Two independent samples match the winner. Only the extra
+            # rendering of that winner should disappear.
+            write("pred/a", "a", 1.319)
+            write("pred/a", "a_sample0", 1.319)
+            write("pred/a", "a_sample1", 1.319)
+            write("pred/b", "b", 1.339)
+            write("pred/b", "b_seed42_sample0", 1.339)
+            write("pred/c", "c", 1.339)
+            write("eval/post", "a_seed1_sample0", 1.319)
+
+            archive = os.path.join(d, "run.tgz")
+            with tarfile.open(archive, "w:gz") as a:
+                for p in reversed(paths):
+                    a.add(p, arcname=os.path.relpath(p, d))
+            for source in (run, archive):
+                with self.subTest(source=source):
+                    r = bonds.measure(source)[0]
+                    self.assertEqual((r["structures"], r["bonds"]), (4, 8))
+                    self.assertAlmostEqual(r["mean"], 1.329, 4)
+
     def test_broken_bonds_are_counted_apart(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "a.cif"), "w") as f:
